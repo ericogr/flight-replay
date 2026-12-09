@@ -13,7 +13,7 @@ use flight_replay_core::font::{BundledFont, FontSheet, OsdFont};
 use flight_replay_core::footage::VideoPart;
 use flight_replay_core::osd::{OsdFile, join};
 use flight_replay_core::paths::{file_name, parent_folder};
-use flight_replay_core::render::{self, FlightDefaults, LeftOut, RenderPlan, Skipped};
+use flight_replay_core::render::{self, FlightDefaults, LeftOut, RenderError, RenderPlan, Skipped};
 use flight_replay_core::srt::SrtFile;
 use flight_replay_core::synth::{SignalSet, SoundSettings, render_preview};
 use flight_replay_core::telemetry::{LoadOptions, Profile, Recording};
@@ -21,23 +21,24 @@ use flight_replay_core::timeline::Timeline;
 use iced::Task;
 use iced::futures::channel::mpsc::UnboundedSender;
 
-use crate::message::{InstallMessage, Message, RenderMessage};
+use crate::message::{InstallMessage, Message, RenderFailure, RenderMessage};
 use crate::preview::{self, PreviewRequest};
 use crate::state::{
     FileKind, FolderQueue, FontSource, LoadedFont, LoadedOsd, LoadedSrt, Placing, QueueItem,
 };
 
-/// Runs `work` on its own thread and waits for it without blocking the interface.
-pub async fn blocking<T: Send + 'static>(
+/// What work that panicked on its thread is reported as.
+const PANICKED: &str = "the work stopped unexpectedly (an internal error)";
+
+/// Runs `work` on its own thread and waits for it without blocking the interface. Work that panics is an error.
+async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let _ = sender.send(work());
     });
-    receiver
-        .await
-        .map_err(|_| "the background work stopped unexpectedly".to_owned())
+    receiver.await.map_err(|_| PANICKED.to_owned())
 }
 
 /// A [`blocking`] job whose own error is a `String`.
@@ -128,8 +129,8 @@ pub fn load_srt(generation: u64, files: Vec<(PathBuf, f64)>) -> Task<Message> {
     )
 }
 
-/// Opens an OSD font file.
-pub fn load_font(path: PathBuf) -> Task<Message> {
+/// Opens an OSD font file. `generation` is given back with the answer, as for [`load_osd`].
+pub fn load_font(generation: u64, path: PathBuf) -> Task<Message> {
     Task::perform(
         job(move || {
             let sheet = FontSheet::open(&path).map_err(|e| e.to_string())?;
@@ -138,12 +139,12 @@ pub fn load_font(path: PathBuf) -> Task<Message> {
                 font: OsdFont::single(sheet),
             }))
         }),
-        Message::FontLoaded,
+        move |result| Message::FontLoaded(generation, result),
     )
 }
 
-/// Reads a font that comes with the program.
-pub fn load_bundled_font(font: &'static BundledFont) -> Task<Message> {
+/// Reads a font that comes with the program. `generation` is given back with the answer, as for [`load_osd`].
+pub fn load_bundled_font(generation: u64, font: &'static BundledFont) -> Task<Message> {
     Task::perform(
         job(move || {
             let loaded = font.load().map_err(|e| format!("{}: {e}", font.name))?;
@@ -152,7 +153,7 @@ pub fn load_bundled_font(font: &'static BundledFont) -> Task<Message> {
                 font: loaded,
             }))
         }),
-        Message::FontLoaded,
+        move |result| Message::FontLoaded(generation, result),
     )
 }
 
@@ -280,6 +281,7 @@ pub fn make_preview(request: PreviewRequest) -> Task<Message> {
 
 /// Makes a stretch of the sound for listening.
 pub fn render_audio_preview(
+    id: u64,
     settings: SoundSettings,
     signals: Arc<SignalSet>,
     timeline: Timeline,
@@ -292,42 +294,59 @@ pub fn render_audio_preview(
                 .map(Arc::new)
                 .map_err(|e| e.to_string())
         }),
-        Message::AudioRendered,
+        move |result| Message::AudioRendered(id, result),
     )
 }
 
 /// Runs `work` on its own thread and turns what it sends into the messages of a task. The task ends when `work` does.
+/// If `work` panics, the last message is `on_panic`: the window learns that the work is over, as it would of an error,
+/// and is not left waiting for an end that never comes.
 fn stream_from_thread<T: Send + 'static>(
     work: impl FnOnce(&UnboundedSender<T>) + Send + 'static,
+    on_panic: impl FnOnce() -> T + Send + 'static,
 ) -> Task<T> {
     let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
-    std::thread::spawn(move || work(&sender));
+    std::thread::spawn(move || {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&sender))).is_err() {
+            let _ = sender.unbounded_send(on_panic());
+        }
+    });
     Task::stream(receiver)
 }
 
 /// Runs a render and reports what it does.
 pub fn start_render(tools: Arc<Tools>, plan: RenderPlan, cancel: CancelToken) -> Task<Message> {
-    stream_from_thread(move |sender| {
-        let result = render::render(&tools, &plan, &cancel, &mut |event| {
-            let _ = sender.unbounded_send(RenderMessage::Event(event));
-        });
-        let _ = sender.unbounded_send(RenderMessage::Done(
-            result.map(Arc::new).map_err(|e| e.to_string()),
-        ));
-    })
+    stream_from_thread(
+        move |sender| {
+            let result = render::render(&tools, &plan, &cancel, &mut |event| {
+                let _ = sender.unbounded_send(RenderMessage::Event(event));
+            });
+            let _ =
+                sender.unbounded_send(RenderMessage::Done(result.map(Arc::new).map_err(|error| {
+                    match error {
+                        RenderError::Cancelled => RenderFailure::Cancelled,
+                        other => RenderFailure::Failed(other.to_string()),
+                    }
+                })));
+        },
+        || RenderMessage::Done(Err(RenderFailure::Failed(PANICKED.to_owned()))),
+    )
     .map(Message::Render)
 }
 
 /// Installs FFmpeg and reports how far it has come. `id` is the number of the install, which every report carries.
 pub fn install_ffmpeg(id: u64, build: &'static Build, cancel: CancelToken) -> Task<Message> {
-    stream_from_thread(move |sender| {
-        let result = install_here(build, &cancel, &mut |report| {
-            let _ = sender.unbounded_send(InstallMessage::Progress(report));
-        });
-        let _ = sender.unbounded_send(InstallMessage::Done(
-            result.map(|_| ()).map_err(|error| error.to_string()),
-        ));
-    })
+    stream_from_thread(
+        move |sender| {
+            let result = install_here(build, &cancel, &mut |report| {
+                let _ = sender.unbounded_send(InstallMessage::Progress(report));
+            });
+            let _ = sender.unbounded_send(InstallMessage::Done(
+                result.map(|_| ()).map_err(|error| error.to_string()),
+            ));
+        },
+        || InstallMessage::Done(Err(PANICKED.to_owned())),
+    )
     .map(move |message| Message::Install(id, message))
 }
 
@@ -365,4 +384,47 @@ pub fn after(milliseconds: u64, message: Message) -> Task<Message> {
         blocking(move || std::thread::sleep(std::time::Duration::from_millis(milliseconds))),
         move |_| message,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::futures::StreamExt;
+    use iced_runtime::Action;
+
+    use super::*;
+
+    /// What a task answers.
+    fn answers<T: Send + 'static>(task: Task<T>) -> Vec<T> {
+        let mut stream = iced_runtime::task::into_stream(task).expect("a task that answers");
+        let mut answers = Vec::new();
+        while let Some(action) = iced::futures::executor::block_on(stream.next()) {
+            if let Action::Output(answer) = action {
+                answers.push(answer);
+            }
+        }
+        answers
+    }
+
+    #[test]
+    fn work_that_panics_still_says_that_it_ended() {
+        let task = stream_from_thread(
+            |sender| {
+                let _ = sender.unbounded_send("started");
+                panic!("a bug in the work");
+            },
+            || "ended",
+        );
+        assert_eq!(answers(task), ["started", "ended"]);
+    }
+
+    #[test]
+    fn work_that_ends_well_is_not_followed_by_the_answer_for_a_panic() {
+        let task = stream_from_thread(
+            |sender| {
+                let _ = sender.unbounded_send("done");
+            },
+            || "ended",
+        );
+        assert_eq!(answers(task), ["done"]);
+    }
 }

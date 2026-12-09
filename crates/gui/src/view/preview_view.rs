@@ -3,15 +3,13 @@
 
 //! The preview picture with its time slider, and the controls of the timing, which several steps share.
 
-use iced::widget::{
-    checkbox, column, container, image, mouse_area, pick_list, row, slider, text, text_input,
-};
+use iced::widget::{checkbox, column, container, image, mouse_area, pick_list, row, slider, text};
 use iced::{Alignment, Element, Length};
 
-use super::widgets::{action, hint, labeled, problem, section};
+use super::widgets::{action, hint, labeled, number_input, problem, section};
 use crate::app::FlightReplay;
 use crate::message::{Message, SyncEdit};
-use crate::playback;
+use crate::playback::{self, PREVIEW_SECONDS};
 use crate::preview::shown_size;
 use crate::state::ScaleChoice;
 use flight_replay_core::display::clock_tenths;
@@ -109,7 +107,7 @@ pub fn play_controls(app: &FlightReplay, play: Option<Message>) -> Element<'_, M
     };
     let mut items = column![
         row![
-            action("Play 10 seconds from here", play),
+            action(format!("Play {PREVIEW_SECONDS:.0} seconds from here"), play),
             action("Stop", app.is_playing().then_some(Message::StopPlay)),
             text(status),
         ]
@@ -148,16 +146,16 @@ pub fn sync_block(app: &FlightReplay) -> Element<'_, Message> {
     if app.preferences.sync.choice == ScaleChoice::Manual {
         items = items.push(labeled(
             "Scale",
-            text_input("1.000", &app.preferences.sync.manual_scale)
-                .on_input(|t| Message::Sync(SyncEdit::ManualScale(t)))
-                .width(Length::Fixed(120.0)),
+            number_input("1.000", &app.preferences.sync.manual_scale, |t| {
+                Message::Sync(SyncEdit::ManualScale(t))
+            }),
         ));
     }
     items = items.push(labeled(
         "Delay of the OSD (seconds)",
-        text_input("0", &app.preferences.sync.offset)
-            .on_input(|t| Message::Sync(SyncEdit::Offset(t)))
-            .width(Length::Fixed(120.0)),
+        number_input("0", &app.preferences.sync.offset, |t| {
+            Message::Sync(SyncEdit::Offset(t))
+        }),
     ));
     match app.timeline() {
         Some(timeline) => {

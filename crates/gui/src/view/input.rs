@@ -172,13 +172,9 @@ fn missing_warning(app: &FlightReplay, kind: FileKind) -> Option<Element<'_, Mes
         return None;
     }
     let what = left_out(app, kind)?;
-    let file = if kind == FileKind::Osd {
-        ".osd"
-    } else {
-        ".srt"
-    };
     Some(problem(format!(
-        "There is no {file} file for {}: {what} will be left out of the render. Choose the file here, or go on without it.",
+        "There is no {} for {}: {what} will be left out of the render. Choose the file here, or go on without it.",
+        kind.label(),
         names.join(", ")
     )))
 }
@@ -322,7 +318,7 @@ fn recordings_of_one_video<'a>(app: &FlightReplay, osd: &'a LoadedOsd) -> Column
     }
     rows.push(action(
         "Add the .osd of another recording…",
-        (!busy && !app.dialog.is_open()).then_some(Message::AddOsd),
+        free(app, FileKind::Osd).then_some(Message::AddOsd),
     ))
 }
 
@@ -408,7 +404,6 @@ fn srt_summary(file: &SrtFile) -> String {
 pub const NO_FONT_HINT: &str = "The OSD is drawn with a font. Choose one that comes with the program, or the PNG of your goggles, such as WS_INAV_Europa_24.png from the userfont folder.";
 
 fn font(app: &FlightReplay) -> Element<'_, Message> {
-    let busy = app.busy.font;
     let open = app.font.as_ref().map(|font| &font.source);
     let bundled: Vec<&'static BundledFont> = BUNDLED_FONTS.iter().collect();
     let in_use = match open {
@@ -430,7 +425,7 @@ fn font(app: &FlightReplay) -> Element<'_, Message> {
             },
             action(
                 if is_file { "Change…" } else { "Choose…" },
-                (!busy && !app.dialog.is_open()).then_some(Message::Browse(FileKind::Font))
+                free(app, FileKind::Font).then_some(Message::Browse(FileKind::Font))
             ),
         ]
         .spacing(12)

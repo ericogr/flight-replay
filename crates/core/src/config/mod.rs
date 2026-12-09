@@ -165,8 +165,9 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> Result<T, SettingsErr
     })
 }
 
-/// Reads settings, or gives the defaults and a message when the file cannot be used. A file that is not valid is
-/// kept next to the new one with the extension `.broken`, so nothing the user wrote is lost.
+/// Reads settings, or gives the defaults and a message when the file cannot be used. A file that is not valid, or
+/// that cannot be read, is kept next to the new one with the extension `.broken`, so nothing the user wrote is lost
+/// when the defaults are written in its place.
 #[must_use]
 pub fn load_or_default<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
     match load(path) {
@@ -249,6 +250,24 @@ mod tests {
         assert_eq!(settings.output.encoder, "libx264");
         assert!(settings.draw_osd);
         assert_eq!(settings.bundled_font, None, "a file from before the key");
+    }
+
+    #[test]
+    fn a_table_with_some_of_its_keys_keeps_the_others_and_the_rest_of_the_file() {
+        // A file written before a key was added to a table, or edited by hand: the table is read, not refused.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(
+            &path,
+            "draw_srt = true\n\n[osd]\nx_offset = 12\n\n[srt]\nshow_time = true\n",
+        )
+        .unwrap();
+        let settings = load::<Settings>(&path).unwrap();
+        assert!(settings.draw_srt);
+        assert_eq!(settings.osd.x_offset, 12);
+        assert!(settings.osd.masked_cells.is_empty());
+        assert!(settings.srt.show_time);
+        assert_eq!(settings.srt.scale, SrtOptions::default().scale);
     }
 
     #[test]

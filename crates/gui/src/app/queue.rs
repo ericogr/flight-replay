@@ -3,16 +3,17 @@
 
 //! The queue: several videos rendered one after the other, with the settings of the wizard.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use flight_replay_core::display::clock_tenths;
 use flight_replay_core::paths::file_name;
-use flight_replay_core::render::{FlightDefaults, Outcome, RenderError};
+use flight_replay_core::render::{FlightDefaults, Outcome};
 use flight_replay_core::timeline::{ScaleMode, SyncOptions};
 use iced::Task;
 
 use super::FlightReplay;
-use crate::message::Message;
+use crate::message::{Message, RenderFailure};
 use crate::state::{FolderQueue, QueueItem, QueueStatus};
 use crate::tasks;
 
@@ -34,11 +35,11 @@ impl FlightReplay {
     }
 
     /// Whether a video of the queue writes this file.
-    fn queue_writes(&self, output: &PathBuf) -> bool {
+    fn queue_writes(&self, output: &Path) -> bool {
         self.queue
             .items
             .iter()
-            .any(|item| &item.plan.output.path == output)
+            .any(|item| item.plan.output.path == output)
     }
 
     /// Plans the videos of a folder, in the background.
@@ -153,18 +154,22 @@ impl FlightReplay {
     }
 
     /// Records how the render of a video of the queue ended. A video that was stopped stops the queue.
-    pub(super) fn queue_item_done(&mut self, index: usize, result: &Result<Arc<Outcome>, String>) {
+    pub(super) fn queue_item_done(
+        &mut self,
+        index: usize,
+        result: &Result<Arc<Outcome>, RenderFailure>,
+    ) {
         let Some(item) = self.queue.items.get_mut(index) else {
             return;
         };
         item.status = match result {
             Ok(outcome) => QueueStatus::Done(format!(
-                "saved {} in {:.1} s",
+                "saved {} in {}",
                 file_name(&outcome.output),
-                outcome.elapsed.as_secs_f64()
+                clock_tenths(outcome.elapsed.as_secs_f64())
             )),
-            Err(error) if *error == RenderError::Cancelled.to_string() => QueueStatus::Cancelled,
-            Err(error) => QueueStatus::Failed(error.clone()),
+            Err(RenderFailure::Cancelled) => QueueStatus::Cancelled,
+            Err(RenderFailure::Failed(reason)) => QueueStatus::Failed(reason.clone()),
         };
         if item.status == QueueStatus::Cancelled {
             self.queue.running = false;

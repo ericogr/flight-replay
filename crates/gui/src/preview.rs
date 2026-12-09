@@ -7,12 +7,11 @@
 use std::sync::Arc;
 
 use ab_glyph::FontRef;
-use flight_replay_core::assets::SRT_FONT;
 use flight_replay_core::ffmpeg::{DecodeOptions, FrameReader, Tools};
 use flight_replay_core::font::ScaledFont;
 use flight_replay_core::footage::Footage;
 use flight_replay_core::osd::{OsdFile, OsdOptions};
-use flight_replay_core::overlay::{draw_osd, draw_srt};
+use flight_replay_core::overlay::{OsdOverlay, SrtOverlay, draw_frame, srt_font};
 use flight_replay_core::srt::{SrtFile, SrtOptions};
 use flight_replay_core::timeline::Timeline;
 use image::{Rgba, RgbaImage, imageops};
@@ -76,7 +75,7 @@ pub fn make(request: &PreviewRequest) -> Result<PreviewResult, String> {
     };
 
     let mut canvas = (*base).clone();
-    Layers::new(&request.scene, 1.0)?.draw(&mut canvas, request.time_s);
+    Layers::new(&request.scene, 1.0).draw(&mut canvas, request.time_s);
     if request.show_grid
         && let Some(osd) = &request.scene.osd
     {
@@ -117,7 +116,7 @@ impl Layers {
     /// The layers for frames `factor` times the size of the video: 1 for the video itself. For a smaller picture the
     /// glyphs of the OSD are made smaller once, and its offsets shrink with them, so that the OSD is where it is on
     /// the video.
-    pub fn new(scene: &Scene, factor: f64) -> Result<Self, String> {
+    pub fn new(scene: &Scene, factor: f64) -> Self {
         let osd = scene.osd.as_ref().map(|osd| {
             if (factor - 1.0).abs() < f64::EPSILON {
                 return osd.clone();
@@ -128,29 +127,31 @@ impl Layers {
                 options: shrink_offsets(&osd.options, factor),
             }
         });
-        Ok(Self {
+        Self {
             osd,
             srt: scene.srt.clone(),
-            srt_font: FontRef::try_from_slice(SRT_FONT).map_err(|e| e.to_string())?,
+            srt_font: srt_font(),
             timeline: scene.timeline.clone(),
-        })
+        }
     }
 
     /// Draws the OSD and the SRT data of video time `time_s` on the frame.
     pub fn draw(&self, canvas: &mut RgbaImage, time_s: f64) {
-        if let (Some(osd), Some(timeline)) = (&self.osd, &self.timeline) {
-            draw_osd(
-                canvas,
-                timeline.osd_frame(&osd.file, time_s),
-                &osd.font,
-                &osd.options,
-            );
-        }
-        if let Some(srt) = &self.srt
-            && let Some(data) = srt.file.cue_at(time_s).and_then(|cue| cue.data.as_ref())
-        {
-            draw_srt(canvas, data, &self.srt_font, &srt.options);
-        }
+        let osd = match (&self.osd, &self.timeline) {
+            (Some(osd), Some(timeline)) => Some(OsdOverlay {
+                file: &osd.file,
+                font: &osd.font,
+                options: &osd.options,
+                timeline,
+            }),
+            _ => None,
+        };
+        let srt = self.srt.as_ref().map(|srt| SrtOverlay {
+            file: &srt.file,
+            options: &srt.options,
+            font: &self.srt_font,
+        });
+        draw_frame(canvas, time_s, osd.as_ref(), srt.as_ref());
     }
 }
 

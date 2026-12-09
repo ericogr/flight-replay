@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
-use std::time::Duration;
-
 use flight_replay_core::render::{Mode, Outcome};
 use iced::widget::{checkbox, column, progress_bar, row, text};
 use iced::{Element, Font};
@@ -10,7 +8,7 @@ use iced::{Element, Font};
 use super::widgets::{action, good, hint, page, problem, section};
 use crate::app::FlightReplay;
 use crate::message::Message;
-use crate::state::{QueueStatus, RenderState, Running};
+use crate::state::{Confirmation, QueueStatus, RenderState, Running};
 use crate::wizard::{self, Step};
 use flight_replay_core::display::clock_tenths;
 use flight_replay_core::paths::file_name;
@@ -285,7 +283,7 @@ fn running_view(running: &Running) -> Element<'_, Message> {
     items
         .push(action(
             "Cancel",
-            (!running.cancelling).then_some(Message::CancelRender),
+            (!running.cancelling).then_some(Message::Ask(Confirmation::StopRender)),
         ))
         .into()
 }
@@ -293,9 +291,9 @@ fn running_view(running: &Running) -> Element<'_, Message> {
 fn finished(outcome: &Outcome) -> Element<'_, Message> {
     let mut items = column![good(format!("Saved {}", outcome.output.display()))].spacing(6);
     items = items.push(hint(format!(
-        "{} s of video in {} ({})",
-        format_args!("{:.1}", outcome.window.duration_s),
-        clock_tenths(Duration::as_secs_f64(&outcome.elapsed)),
+        "{:.1} s of video in {} ({})",
+        outcome.window.duration_s,
+        clock_tenths(outcome.elapsed.as_secs_f64()),
         match outcome.mode {
             Mode::SoundOnly => "video copied",
             Mode::Overlay => "video encoded again",

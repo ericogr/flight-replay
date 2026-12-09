@@ -101,6 +101,18 @@ pub enum FileKind {
 }
 
 impl FileKind {
+    pub const ALL: [FileKind; 4] = [Self::Video, Self::Osd, Self::Srt, Self::Font];
+
+    /// The kind of a file, by its extension, whatever its case.
+    pub fn of_path(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?;
+        Self::ALL.into_iter().find(|kind| {
+            kind.extensions()
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
+    }
+
     /// What the file is called to the user.
     pub fn label(self) -> &'static str {
         match self {
@@ -111,10 +123,10 @@ impl FileKind {
         }
     }
 
-    /// The extensions of the file dialog.
+    /// The extensions of the file dialog. Both cases are there because the dialog of some systems tells them apart.
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
-            Self::Video => &["mp4", "MP4", "mov", "MOV", "mkv"],
+            Self::Video => &["mp4", "MP4", "mov", "MOV", "mkv", "MKV"],
             Self::Osd => &["osd", "OSD"],
             Self::Srt => &["srt", "SRT"],
             Self::Font => &["png", "PNG"],
@@ -332,9 +344,28 @@ impl Queue {
     }
 }
 
-/// A number the user typed: spaces around it are ignored, and a comma is taken as the decimal point.
+/// A question the window asks before it does what cannot be undone. While it is open it covers the window, and
+/// nothing else can be clicked until it is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirmation {
+    /// The window was asked to close while a render or an install runs.
+    CloseWhileWorking,
+    /// The user asked to stop the render (and the queue, if one is being worked through).
+    StopRender,
+    /// The user asked to stop the install of FFmpeg.
+    StopInstall,
+    /// The user asked to bring every setting back to the default.
+    ResetAll,
+}
+
+/// A number the user typed: spaces around it are ignored, and a comma is taken as the decimal point. Infinity and
+/// "not a number" are not numbers here.
 pub fn parse_number(text: &str) -> Option<f64> {
-    text.trim().replace(',', ".").parse().ok()
+    text.trim()
+        .replace(',', ".")
+        .parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite())
 }
 
 /// How the scale between the video and the OSD is chosen.
@@ -432,12 +463,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_is_known_by_its_extension_in_either_case() {
+        let kind = |name: &str| FileKind::of_path(Path::new(name));
+        assert_eq!(kind("/flights/a.MP4"), Some(FileKind::Video));
+        assert_eq!(kind("b.mkv"), Some(FileKind::Video));
+        assert_eq!(kind("b.Mov"), Some(FileKind::Video));
+        assert_eq!(kind("a.OSD"), Some(FileKind::Osd));
+        assert_eq!(kind("a.srt"), Some(FileKind::Srt));
+        assert_eq!(kind("font.png"), Some(FileKind::Font));
+        assert_eq!(kind("notes.txt"), None);
+        assert_eq!(kind("no_extension"), None);
+    }
+
+    #[test]
     fn a_typed_number_may_have_spaces_and_a_decimal_comma() {
         assert_eq!(parse_number(" 1,25 "), Some(1.25));
         assert_eq!(parse_number("30"), Some(30.0));
         assert_eq!(parse_number("-0.5"), Some(-0.5));
         assert_eq!(parse_number(""), None);
         assert_eq!(parse_number("abc"), None);
+        // Rust reads these words as numbers, but no time or scale is one.
+        for word in ["inf", "-infinity", "NaN", "1e999"] {
+            assert_eq!(parse_number(word), None, "{word}");
+        }
     }
 
     #[test]

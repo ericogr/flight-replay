@@ -21,7 +21,7 @@ draw), it goes in the core, where a command line can use it too.
 | `osd` | The `.osd` file (header, screens, firmware), the options for drawing it (position, masks), and `join`: several files of one video put on one timeline, with the coverage check. |
 | `font` | OSD font sheets: the layouts they come in, and the glyphs at the size of the video, or made smaller for a picture that is smaller than the video (the previews), with the cells kept exactly in proportion. An `OsdFont` is one sheet (a file) or several (a font that comes with the program, compiled in from `assets/osd-fonts/`), and the sheet nearest to the video is the one drawn. |
 | `srt` | The SRT file the goggles record, and the data in each line. |
-| `overlay` | Draws the OSD and the SRT data on a frame, and the chroma-key background. |
+| `overlay` | Draws the OSD and the SRT data on a frame, and the chroma-key background. `draw_frame` draws what is current at a time of the video (the OSD screen of the timeline, the SRT line); the render and the previews of the window both draw with it. |
 | `telemetry` | Reads the numbers out of the OSD screens. `decoder` and `inav` hold the rules and the glyph table; `table` and `series` put the readings on a timeline; `recording` ties them together; `probe` shows what the OSD says at a time; `profile` says what a firmware can give the sound. |
 | `timeline` | The one mapping between video time and telemetry time (offset and speed), used by the overlay and by the sound so they agree. For a flight of several videos it is made of legs, one for each video and its recording, each with the speed of its own recording. |
 | `synth` | The sound: settings (with the kind of aircraft), the presets of each kind, signals taken from the telemetry, and the engine (oscillators, filters, noise, limiter). `rotors` gives each motor of a drone a tone of its own, at its own speed. It is deterministic: the same input gives the same bytes, whatever the block size. |
@@ -100,9 +100,11 @@ crates/gui/src
 │   ├── picture.rs    the preview picture
 │   ├── play.rs       a preview that plays (the sound step with its sound, the OSD and SRT steps without), and the
 │   │                 picture of it, a stream paced by the clock of the sound or of the computer
+│   ├── confirm.rs    the questions asked before what cannot be undone, and what each yes does
 │   ├── rendering.rs  the plan and running a render
 │   └── queue.rs      several videos, one after the other
-└── view/           one file for each step, the settings screen (`settings.rs`), and the pieces they share
+└── view/           one file for each step, the settings screen (`settings.rs`), the question over the window
+                    (`confirm.rs`), and the pieces they share
 ```
 
 Things worth knowing:
@@ -123,12 +125,24 @@ Things worth knowing:
   recordings joined), `srt` (the subtitles moved to the time each video starts) and `timeline()` (one leg for each
   video). So the preview, the sound and the render do not know how many files there are, except where a frame is
   decoded (`Footage::locate` and `slices`). A read of the `.osd` or `.srt` files carries a number, and an answer that
-  is not for the last read is ignored, because every change of the list reads them all again. The videos dropped on the
+  is not for the last read is ignored, because every change of the list reads them all again. A read of the font
+  carries one too, so a font chosen or taken out while another is read is not undone by the late answer. The videos dropped on the
   window together are one flight: a video waits a moment (`DROP_SETTLE_MS`) for the ones that come with it. What a flight
   lacks (a video without its `.osd` or `.srt`) is named in the reasons of `Availability::naming`, which every step and
   the summary show.
 - A handler does not do slow work. It starts a task (`tasks.rs`) and returns; the task answers with a message
-  (`VideoLoaded`, `PreviewReady`, `Render(..)`), and another handler takes the result.
+  (`VideoLoaded`, `PreviewReady`, `Render(..)`), and another handler takes the result. A render and an install run on
+  a thread that reports as it goes (`stream_from_thread`); if the thread panics, its last report is still a failure, so
+  the window is never left waiting for an end.
+- What cannot be undone asks first (`Confirmation`: closing while work runs, stopping a render or an install,
+  resetting the settings). One question is open at a time, in `FlightReplay::confirming`, and `view/confirm.rs` draws
+  it over the whole window (`stack` and `opaque`), so nothing under it can be clicked. `app/confirm.rs` does what the
+  yes means. A question goes away by itself, after every message, when what it is about is over (a render that ended
+  while the user read it), so that it is never shown later about something else.
+- Closing the window during a render or an install, once confirmed, stops the work and waits for it to clean up (its
+  `.partial` file, the sound, the folder of the download) before it exits: the end of the work closes the window
+  (`closing`, `close_if_closing`). It waits at most `CLOSE_WAIT_MS`, and a request to close while it waits does not
+  wait.
 - What the user types is kept as text (`SyncInput`, `StretchInput`) and read when it is needed, so there is one copy
   of each choice and nothing to keep in step.
 - The wizard rules (`wizard.rs`) take a plain `Context` of facts, so the rules about what may come next are tested
@@ -147,7 +161,8 @@ Things worth knowing:
   only (`stretch_on`, the mode for hiding elements, the name typed for a sound) is kept out of the two structs, so
   that changing it never causes a write.
 - The still picture and the picture that plays are made from the same `Scene` and drawn with the same `Layers`, so
-  what one shows the other shows. Which layers a step wants is a rule of `wizard.rs` (`Step::preview_layers`), and
+  what one shows the other shows; `Layers` draws with `overlay::draw_frame`, as the render does, so both show what the
+  render will draw. Which layers a step wants is a rule of `wizard.rs` (`Step::preview_layers`), and
   the application only applies it to what the files allow.
 - Everything about a play is in one `Playing` (the clock, the sound if any, the stream of the picture), so there is
   no picture without a play, and a stopped play cannot leave a stream behind.

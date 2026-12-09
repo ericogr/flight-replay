@@ -110,12 +110,12 @@ impl FlightReplay {
                 self.render = RenderState::Finished(
                     result
                         .map(|outcome| Box::new((*outcome).clone()))
-                        .map_err(|error| error.clone()),
+                        .map_err(|failure| failure.to_string()),
                 );
                 if finished.is_some() && self.queue.running {
                     self.queue_next()
                 } else {
-                    Task::none()
+                    self.close_if_closing()
                 }
             }
         }

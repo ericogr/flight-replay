@@ -5,10 +5,12 @@
 //!
 //! Frames are RGBA pictures. The functions draw on them in place, so one buffer is reused for every frame.
 
+mod frame;
 mod osd;
 mod srt;
 mod text;
 
+pub use frame::{OsdOverlay, SrtOverlay, draw_frame, srt_font};
 pub use osd::draw_osd;
 pub use srt::{SRT_TEXT_COLOR, draw_srt, srt_text};
 pub use text::draw_text;

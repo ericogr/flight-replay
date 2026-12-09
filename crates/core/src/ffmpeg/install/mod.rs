@@ -155,13 +155,10 @@ pub(crate) fn install(
     cancel: &CancelToken,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<(), InstallError> {
-    let parent = dest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    fs::create_dir_all(&parent)?;
-    check_space(&parent, build)?;
-    let staging = Staging::create(&parent)?;
+    let parent = paths::folder_or_current(dest);
+    fs::create_dir_all(parent)?;
+    check_space(parent, build)?;
+    let staging = Staging::create(parent)?;
 
     let total = build.download_bytes();
     let at = |stage, done| Progress { stage, done, total };

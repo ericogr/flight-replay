@@ -6,7 +6,9 @@ use std::fmt;
 use iced::widget::{checkbox, column, pick_list, row, text_input};
 use iced::{Element, Length};
 
-use super::widgets::{action, hint, labeled, page, problem, section, slider_row};
+use super::widgets::{
+    CHECKING_ENCODERS, action, hint, labeled, number_input, page, problem, section, slider_row,
+};
 use crate::app::FlightReplay;
 use crate::message::{Message, OutputEdit};
 
@@ -47,7 +49,7 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
 fn video(app: &FlightReplay) -> Element<'_, Message> {
     let output = &app.settings.output;
     let encoder: Element<'_, Message> = match &app.encoders {
-        None => hint("Checking which encoders work…"),
+        None => hint(CHECKING_ENCODERS),
         Some(list) => {
             let options: Vec<EncoderOption> = list
                 .iter()
@@ -58,7 +60,7 @@ fn video(app: &FlightReplay) -> Element<'_, Message> {
                         "{} - {} - {}{}",
                         e.name,
                         e.codec,
-                        if e.hardware { "hardware" } else { "software" },
+                        e.kind(),
                         if e.works { "" } else { " (not detected)" }
                     ),
                 })
@@ -160,15 +162,15 @@ fn stretch(app: &FlightReplay) -> Element<'_, Message> {
     if app.stretch_on {
         items = items.push(labeled(
             "Starts at (seconds)",
-            text_input("0", &app.preferences.stretch.start)
-                .on_input(|t| Message::Output(OutputEdit::StretchStart(t)))
-                .width(Length::Fixed(120.0)),
+            number_input("0", &app.preferences.stretch.start, |t| {
+                Message::Output(OutputEdit::StretchStart(t))
+            }),
         ));
         items = items.push(labeled(
             "Lasts (seconds)",
-            text_input("30", &app.preferences.stretch.duration)
-                .on_input(|t| Message::Output(OutputEdit::StretchDuration(t)))
-                .width(Length::Fixed(120.0)),
+            number_input("30", &app.preferences.stretch.duration, |t| {
+                Message::Output(OutputEdit::StretchDuration(t))
+            }),
         ));
         items = items.push(hint("A video made from the stretch is not cut exactly when the video is copied: it starts at the keyframe before the start."));
     }

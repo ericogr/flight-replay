@@ -23,6 +23,9 @@ use image::RgbaImage;
 
 use crate::preview::{Layers, Scene, shown_size};
 
+/// How much a preview plays, in seconds, at most.
+pub const PREVIEW_SECONDS: f64 = 10.0;
+
 /// The most frames a second that are shown. A video with more is shown at a whole fraction of its rate: 60 as 30.
 pub const MAX_FPS: f64 = 30.0;
 
@@ -152,7 +155,7 @@ fn run(
     let mut reader = open(first)?;
     let mut next = 1;
     // FFmpeg is already seeking, so the glyphs are made while it does.
-    let layers = Layers::new(scene, f64::from(width) / f64::from(info.width.max(1)))?;
+    let layers = Layers::new(scene, f64::from(width) / f64::from(info.width.max(1)));
 
     let frame_s = 1.0 / rate;
     let one_frame = Duration::from_secs_f64(frame_s);

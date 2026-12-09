@@ -15,6 +15,7 @@
 //! - `queue`: several videos, one after the other
 //! - `settings`: the settings screen, and installing FFmpeg
 
+mod confirm;
 mod files;
 mod options;
 mod persist;
@@ -40,13 +41,16 @@ use iced::{Subscription, Task, Theme};
 use crate::message::Message;
 use crate::preferences::{self, Preferences, ThemeChoice};
 use crate::state::{
-    Clip, Dialog, DiskSpace, FileKind, InstallState, LoadedFont, LoadedOsd, LoadedSrt, Placing,
-    Preview, Queue, RenderState, SettingsScreen, Telemetry,
+    Clip, Confirmation, Dialog, DiskSpace, FileKind, InstallState, LoadedFont, LoadedOsd,
+    LoadedSrt, Placing, Preview, Queue, RenderState, SettingsScreen, Telemetry,
 };
 use crate::tasks;
 use crate::wizard::{self, Context, Step};
 use persist::SettingsFile;
-use play::Playing;
+use play::{Playing, SoundRequest};
+
+/// How long, in milliseconds, a window that was asked to close waits for a render or an install to stop and clean up.
+const CLOSE_WAIT_MS: u64 = 10_000;
 
 /// The state of the search for FFmpeg.
 pub enum ToolsState {
@@ -122,8 +126,10 @@ pub struct FlightReplay {
     system_mode: iced::theme::Mode,
     file: SettingsFile,
     pub notices: Vec<String>,
-    /// The user asked to reset every setting and has not answered the question yet. It is never remembered.
-    pub confirming_reset: bool,
+    /// The question that waits for an answer, over the whole window. It is never remembered.
+    confirming: Option<Confirmation>,
+    /// The window was asked to close, and closes when the work that is running has stopped.
+    closing: bool,
     /// The settings screen.
     pub settings_screen: SettingsScreen,
     startup: Startup,
@@ -152,10 +158,11 @@ pub struct FlightReplay {
     /// The `.srt` files of all the videos, on the timeline of the whole video. `None` until every video has one and
     /// they are read.
     pub srt: Option<Arc<LoadedSrt>>,
-    /// How many times the `.osd` files and the `.srt` files were asked for. An answer that is not for the last time
-    /// was overtaken by a change of the files, and is ignored.
+    /// How many times the `.osd` files, the `.srt` files and the font were asked for. An answer that is not for the
+    /// last time was overtaken by a change of the files, and is ignored.
     osd_load: u64,
     srt_load: u64,
+    font_load: u64,
     /// Videos dropped on the window that wait for the others dropped with them.
     dropped_videos: Vec<PathBuf>,
     pub font: Option<Arc<LoadedFont>>,
@@ -171,6 +178,8 @@ pub struct FlightReplay {
     pub preset_name: String,
     /// The preview that is playing: the clock, the picture, and the sound if the step has one.
     playing: Option<Playing>,
+    /// The sound of the preview that is being made, to play when it is ready.
+    sound_request: Option<SoundRequest>,
     /// Why the preview could not play.
     pub play_error: Option<String>,
 
@@ -213,7 +222,8 @@ impl FlightReplay {
             system_mode: iced::theme::Mode::None,
             file,
             notices: notice.into_iter().collect(),
-            confirming_reset: false,
+            confirming: None,
+            closing: false,
             settings_screen: SettingsScreen::default(),
             startup: Startup::Pending,
             tools: ToolsState::Searching,
@@ -230,6 +240,7 @@ impl FlightReplay {
             srt: None,
             osd_load: 0,
             srt_load: 0,
+            font_load: 0,
             dropped_videos: Vec::new(),
             font: None,
             scaled_font: None,
@@ -238,6 +249,7 @@ impl FlightReplay {
             file_errors: Vec::new(),
             preview: Preview::default(),
             playing: None,
+            sound_request: None,
             play_error: None,
             output_path: String::new(),
             stretch_on: false,
@@ -268,17 +280,21 @@ impl FlightReplay {
         }
     }
 
-    /// Drag and drop, closing the window, the Escape key (which closes the settings screen), and changes of the system
-    /// colour scheme.
+    /// Drag and drop, closing the window, the Escape and Enter keys that no widget took (they answer a question, and
+    /// Escape closes the settings screen), and changes of the system colour scheme.
     pub fn subscription() -> Subscription<Message> {
         let events = iced::event::listen_with(|event, status, _window| match event {
             iced::Event::Window(iced::window::Event::FileDropped(path)) => {
                 Some(Message::FileDropped(path))
             }
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                key: iced::keyboard::Key::Named(key),
                 ..
-            }) if status == iced::event::Status::Ignored => Some(Message::CloseSettings),
+            }) if status == iced::event::Status::Ignored => match key {
+                iced::keyboard::key::Named::Escape => Some(Message::EscapePressed),
+                iced::keyboard::key::Named::Enter => Some(Message::EnterPressed),
+                _ => None,
+            },
             iced::Event::Window(iced::window::Event::CloseRequested) => {
                 Some(Message::CloseRequested)
             }
@@ -321,17 +337,7 @@ impl FlightReplay {
         self.encoders.as_ref().map(|list| {
             list.iter()
                 .filter(|encoder| encoder.works)
-                .map(|encoder| {
-                    format!(
-                        "{} ({})",
-                        encoder.name,
-                        if encoder.hardware {
-                            "hardware"
-                        } else {
-                            "software"
-                        }
-                    )
-                })
+                .map(|encoder| format!("{} ({})", encoder.name, encoder.kind()))
                 .collect()
         })
     }
@@ -462,6 +468,11 @@ impl FlightReplay {
         matches!(self.render, RenderState::Running(_))
     }
 
+    /// Whether an install of FFmpeg is running.
+    pub fn is_installing(&self) -> bool {
+        matches!(self.install, InstallState::Running(_))
+    }
+
     // ----- what is remembered and what is derived
 
     fn rebuild_scaled_font(&mut self) {
@@ -494,6 +505,7 @@ impl FlightReplay {
     /// Reacts to a message, and writes the settings if the message changed them.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.react(message);
+        self.drop_stale_question();
         match self.save_when_changed() {
             Some(save) => Task::batch([task, save]),
             None => task,
@@ -532,7 +544,6 @@ impl FlightReplay {
             Message::OpenSettings => self.open_settings(),
             Message::CloseSettings => self.close_settings(),
             Message::InstallFfmpeg => self.install_ffmpeg(),
-            Message::CancelInstall => self.cancel_install(),
             Message::Install(id, message) => self.install_message(id, message),
             Message::RemoveInstalledFfmpeg => self.remove_installed_ffmpeg(),
             Message::RecheckFfmpeg => self.recheck_ffmpeg(),
@@ -549,12 +560,12 @@ impl FlightReplay {
                 Task::none()
             }
             Message::CloseRequested => self.close_requested(),
-            Message::AskResetAll => self.ask_reset_all(),
-            Message::CancelResetAll => {
-                self.confirming_reset = false;
-                Task::none()
-            }
-            Message::ResetAll => self.reset_all(),
+            Message::CloseTimedOut => iced::exit(),
+            Message::Ask(question) => self.ask_first(question),
+            Message::Confirmed => self.confirmed(),
+            Message::Declined => self.declined(),
+            Message::EscapePressed => self.escape_pressed(),
+            Message::EnterPressed => self.enter_pressed(),
             Message::SaveSettings => {
                 self.settings_save_due();
                 Task::none()
@@ -582,7 +593,7 @@ impl FlightReplay {
             Message::ClearClipFile(kind, clip) => self.clear_clip_file(kind, clip),
             Message::OsdLoaded(load, result) => self.osd_loaded(load, result),
             Message::SrtLoaded(load, result) => self.srt_loaded(load, result),
-            Message::FontLoaded(result) => self.font_loaded(result),
+            Message::FontLoaded(load, result) => self.font_loaded(load, result),
             Message::TelemetryReady(load, result) => self.telemetry_ready(load, result),
             Message::AddOsd => self.browse_more_osd(),
             Message::OsdAdded(path) => path.map_or_else(Task::none, |path| self.add_osd(path)),
@@ -626,7 +637,7 @@ impl FlightReplay {
 
             // the preview in motion
             Message::PlayAudio => self.play_audio(),
-            Message::AudioRendered(result) => self.audio_rendered(result),
+            Message::AudioRendered(id, result) => self.audio_rendered(id, result),
             Message::PlayPicture => self.play_picture(),
             Message::StopPlay => self.stop_play(),
             Message::PlayTick(play) => self.play_tick(play),
@@ -660,10 +671,6 @@ impl FlightReplay {
 
             // the render
             Message::StartRender => self.start_render(),
-            Message::CancelRender => {
-                self.cancel_render();
-                Task::none()
-            }
             Message::Render(message) => self.render_message(message),
             Message::OpenOutputFolder => {
                 self.open_output_folder();
@@ -700,8 +707,6 @@ impl FlightReplay {
         }
         // What plays belongs to the step it was started in.
         let stopped = if leaving {
-            // A question left open on the welcome step is not waiting when the user comes back.
-            self.confirming_reset = false;
             self.play_error = None;
             self.stop_play()
         } else {
@@ -800,12 +805,50 @@ impl FlightReplay {
         Task::none()
     }
 
-    /// Writes what is remembered, stops a render that is running, and closes the window.
+    /// Writes what is remembered and closes the window. While a render or an install runs, it asks first: closing
+    /// stops it.
     fn close_requested(&mut self) -> Task<Message> {
         self.flush_settings();
-        if let RenderState::Running(running) = &self.render {
-            running.cancel.cancel();
+        if self.closing {
+            // The user asked again while the window waits for the work to clean up: it does not wait.
+            return iced::exit();
+        }
+        if self.work_is_running() {
+            return self.ask_first(Confirmation::CloseWhileWorking);
         }
         iced::exit()
+    }
+
+    /// Stops the render or the install that is running, and closes the window when it has cleaned up after itself:
+    /// closing at once would leave its files behind (the `.partial` video, the sound, the folder of the download) and
+    /// FFmpeg or curl still running. The window waits at most [`CLOSE_WAIT_MS`], and not at all if asked to close
+    /// again.
+    fn close_when_work_stops(&mut self) -> Task<Message> {
+        self.closing = true;
+        self.cancel_play();
+        self.cancel_render();
+        if let InstallState::Running(run) = &self.install {
+            // The install stays running, so that its end is heard.
+            run.cancel.cancel();
+        }
+        if self.work_is_running() {
+            tasks::after(CLOSE_WAIT_MS, Message::CloseTimedOut)
+        } else {
+            iced::exit()
+        }
+    }
+
+    /// Whether a render or an install is running: work that leaves files behind if the window closes before it ends.
+    fn work_is_running(&self) -> bool {
+        self.is_rendering() || self.is_installing()
+    }
+
+    /// Closes the window if it was asked to close and waits for nothing more.
+    pub(super) fn close_if_closing(&mut self) -> Task<Message> {
+        if self.closing && !self.work_is_running() {
+            iced::exit()
+        } else {
+            Task::none()
+        }
     }
 }

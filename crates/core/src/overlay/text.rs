@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn draws_visible_pixels_inside_the_text_box() {
-        let font = FontRef::try_from_slice(crate::assets::SRT_FONT).unwrap();
+        let font = crate::overlay::srt_font();
         let mut canvas = RgbaImage::from_pixel(200, 60, Rgba([0, 0, 0, 255]));
         draw_text(
             &mut canvas,

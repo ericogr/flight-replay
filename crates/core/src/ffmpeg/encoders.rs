@@ -48,6 +48,18 @@ pub struct EncoderInfo {
     pub works: bool,
 }
 
+impl EncoderInfo {
+    /// Whether it uses dedicated hardware, in a word for the user: `hardware` or `software`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        if self.hardware {
+            "hardware"
+        } else {
+            "software"
+        }
+    }
+}
+
 fn encoder(name: &str, codec: Codec, hardware: bool, extra_args: &[&str]) -> EncoderInfo {
     EncoderInfo {
         name: name.to_owned(),

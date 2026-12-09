@@ -28,11 +28,15 @@ use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 
 use crate::app::{FlightReplay, ToolsState};
-use crate::message::{InstallMessage, Message, OsdEdit, OutputEdit, SoundEdit, SrtEdit, SyncEdit};
+use crate::message::{
+    InstallMessage, Message, OsdEdit, OutputEdit, RenderFailure, RenderMessage, SoundEdit, SrtEdit,
+    SyncEdit,
+};
 use crate::preferences::ThemeChoice;
 use crate::sound_params::Param;
 use crate::state::{
-    FileKind, FontSource, InstallRun, InstallState, QueueStatus, RenderState, ScaleChoice,
+    Confirmation, FileKind, FontSource, InstallRun, InstallState, QueueStatus, RenderState,
+    ScaleChoice,
 };
 use crate::tasks;
 use crate::view;
@@ -841,6 +845,66 @@ fn a_video_without_an_osd_leaves_out_the_osd_and_the_sound_and_says_which_video(
     ));
 }
 
+/// What a task answers, without handing it to the application: what the answers would start is not run.
+fn answers(task: Task<Message>) -> Vec<Message> {
+    let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    let mut messages = Vec::new();
+    while let Some(action) = iced::futures::executor::block_on(stream.next()) {
+        if let Action::Output(message) = action {
+            messages.push(message);
+        }
+    }
+    messages
+}
+
+#[test]
+fn a_file_that_cannot_be_read_takes_the_place_of_the_one_before() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = clip_with(&app, "flight", &["osd", "srt"]);
+    app.send(Message::FileDropped(video));
+    assert!(app.app.osd.is_some() && app.app.srt.is_some());
+
+    let broken_osd = app.path("broken.osd");
+    let broken_srt = app.path("broken.srt");
+    std::fs::write(&broken_osd, b"not an osd file").expect("a file");
+    std::fs::write(&broken_srt, b"not\nsubtitles").expect("a file");
+    app.send(Message::FileChosen(FileKind::Osd, Some(broken_osd)));
+    app.send(Message::FileChosen(FileKind::Srt, Some(broken_srt)));
+
+    // The files that were read before are not the ones chosen now: drawing them would draw another flight.
+    assert!(app.app.file_error(FileKind::Osd).is_some());
+    assert!(app.app.file_error(FileKind::Srt).is_some());
+    assert!(app.app.osd.is_none(), "the old .osd is not kept");
+    assert!(app.app.telemetry.is_none());
+    assert!(app.app.srt.is_none(), "the old .srt is not kept");
+}
+
+#[test]
+fn the_telemetry_of_a_file_that_was_taken_out_is_not_awaited() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = clip_with(&app, "flight", &["srt"]);
+    app.send(Message::FileDropped(video));
+    // The .osd is read, but the reading of its telemetry is never run: it is still going when the file is taken out.
+    let osd = app.path("chosen.osd");
+    std::fs::copy(fixture("clip-3s.osd"), &osd).expect("a copy");
+    for answer in answers(
+        app.app
+            .update(Message::FileChosen(FileKind::Osd, Some(osd))),
+    ) {
+        let _not_run = app.app.update(answer);
+    }
+    assert!(app.app.busy.telemetry);
+
+    app.send(Message::Clear(FileKind::Osd));
+    assert!(!app.app.busy.telemetry, "nothing is being read any more");
+}
+
 #[test]
 fn a_video_with_no_files_is_flagged_too() {
     let Some(mut app) = Harness::start() else {
@@ -1213,6 +1277,37 @@ fn a_queue_renders_the_videos_of_a_folder_one_after_the_other() {
 }
 
 #[test]
+fn a_font_that_was_still_being_read_does_not_come_back_after_it_was_taken_out_or_replaced() {
+    let mut app = Harness::without_ffmpeg();
+    let inav = BundledFont::find("inav-default").expect("the INAV font");
+    let betaflight = BundledFont::find("betaflight-material").expect("the Betaflight font");
+
+    // The font is still being read when the user takes it out: what the read gives is too late.
+    let late = answers(app.app.update(Message::UseBundledFont(inav)));
+    app.send(Message::Clear(FileKind::Font));
+    assert!(!app.app.busy.font, "nothing is being read any more");
+    for answer in late {
+        app.send(answer);
+    }
+    assert!(
+        app.app.font.is_none(),
+        "the font that was taken out stays out"
+    );
+    assert_eq!(app.app.settings.bundled_font, None);
+
+    // Two fonts chosen one after the other: the one chosen last stays, whichever is read first.
+    let late = answers(app.app.update(Message::UseBundledFont(inav)));
+    app.send(Message::UseBundledFont(betaflight));
+    for answer in late {
+        app.send(answer);
+    }
+    assert_eq!(
+        app.app.settings.bundled_font.as_deref(),
+        Some("betaflight-material")
+    );
+}
+
+#[test]
 fn a_font_of_the_program_is_chosen_from_the_list_and_remembered() {
     let Some(mut app) = Harness::start() else {
         return;
@@ -1496,7 +1591,27 @@ fn a_sound_that_is_ready_after_the_user_left_its_step_is_not_played() {
     };
     app.send(Message::GoTo(Step::Overlay));
     // The step of the OSD has no sound to play, and nothing here needs an audio device.
-    app.send(Message::AudioRendered(Ok(Arc::new(vec![0i16; 4800]))));
+    app.send(Message::AudioRendered(1, Ok(Arc::new(vec![0i16; 4800]))));
+    assert!(!app.app.is_playing());
+    assert_eq!(app.app.play_error, None);
+}
+
+#[test]
+fn a_sound_asked_for_before_the_user_left_and_came_back_is_not_played() {
+    let Some(mut app) = at_the_sound_step() else {
+        return;
+    };
+    assert!(app.app.signals().is_some(), "the clip has the telemetry");
+    let made = answers(app.app.update(Message::PlayAudio));
+    assert!(app.app.busy.audio);
+    app.send(Message::GoTo(Step::Overlay));
+    app.send(Message::GoTo(Step::Sound));
+    // The sound that was asked for comes now. Nothing here needs an audio device: it is not played. What the answer
+    // starts is not run, so that a play it started would still be going.
+    for message in made {
+        let _not_run = app.app.update(message);
+    }
+    assert!(!app.app.busy.audio);
     assert!(!app.app.is_playing());
     assert_eq!(app.app.play_error, None);
 }
@@ -1693,10 +1808,11 @@ fn a_reset_offers_the_settings_again_when_ffmpeg_is_still_missing() {
     app.send(Message::CloseSettings);
     app.send(Message::OpenSettings);
     app.click("Reset all settings…");
-    assert!(app.app.confirming_reset);
+    assert_eq!(app.app.question(), Some(Confirmation::ResetAll));
     assert!(app.shows("Yes, reset everything"));
-    app.click("Cancel");
-    assert!(!app.app.confirming_reset);
+    app.snapshot("confirm-reset");
+    app.click("Keep the settings");
+    assert_eq!(app.app.question(), None);
 
     app.click("Reset all settings…");
     app.click("Yes, reset everything");
@@ -1737,6 +1853,122 @@ fn running(id: u64) -> (InstallRun, CancelToken) {
         },
         cancel,
     )
+}
+
+/// Whether a task closes the window.
+fn exits(task: Task<Message>) -> bool {
+    let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+        return false;
+    };
+    let mut exit = false;
+    while let Some(action) = iced::futures::executor::block_on(stream.next()) {
+        exit |= matches!(action, Action::Exit);
+    }
+    exit
+}
+
+#[test]
+fn the_window_closes_at_once_when_nothing_is_running() {
+    let mut app = Harness::without_ffmpeg();
+    assert!(exits(app.app.update(Message::CloseRequested)));
+}
+
+/// A harness with a render and an install running, and the tokens that stop them. Nothing really runs.
+fn with_work_running() -> (Harness, CancelToken, CancelToken) {
+    let mut app = Harness::without_ffmpeg();
+    let render = CancelToken::new();
+    app.app.render = RenderState::Running(crate::state::Running::new(render.clone()));
+    let (run, install) = running(4);
+    app.app.install = InstallState::Running(run);
+    (app, render, install)
+}
+
+#[test]
+fn closing_while_work_runs_asks_first_and_no_changes_nothing() {
+    let (mut app, render, install) = with_work_running();
+    assert!(!exits(app.app.update(Message::CloseRequested)));
+    assert_eq!(app.app.question(), Some(Confirmation::CloseWhileWorking));
+    assert!(app.shows("Close Flight Replay?"));
+    assert!(
+        app.shows(
+            "A render is running. Closing stops it, and the video it was writing is deleted."
+        )
+    );
+    assert!(app.shows(
+        "FFmpeg is being installed. Closing stops the install, and what was downloaded is deleted."
+    ));
+    app.snapshot("confirm-close");
+
+    app.click("Keep working");
+    assert_eq!(app.app.question(), None);
+    assert!(!render.is_cancelled() && !install.is_cancelled());
+
+    // Escape is a no too, and closing the window again while it asks does not answer for the user.
+    app.send(Message::CloseRequested);
+    app.send(Message::CloseRequested);
+    assert_eq!(app.app.question(), Some(Confirmation::CloseWhileWorking));
+    app.send(Message::EscapePressed);
+    assert_eq!(app.app.question(), None);
+    assert!(!render.is_cancelled() && !install.is_cancelled());
+}
+
+#[test]
+fn the_window_waits_for_a_render_and_an_install_to_clean_up_before_it_closes() {
+    let (mut app, render, install) = with_work_running();
+    app.send(Message::CloseRequested);
+    assert!(matches!(
+        app.clicks("Stop and close").as_slice(),
+        [Message::Confirmed]
+    ));
+    // The task that waits for them, at most for a while, is not run here.
+    let _waiting = app.app.update(Message::Confirmed);
+    assert!(
+        render.is_cancelled() && install.is_cancelled(),
+        "both are told to stop"
+    );
+
+    let render_done = Message::Render(RenderMessage::Done(Err(RenderFailure::Cancelled)));
+    assert!(
+        !exits(app.app.update(render_done)),
+        "the install is still cleaning up"
+    );
+    let install_done = Message::Install(4, InstallMessage::Done(Err("cancelled".to_owned())));
+    assert!(
+        exits(app.app.update(install_done)),
+        "nothing is left to wait for"
+    );
+}
+
+#[test]
+fn asking_to_close_again_while_the_window_waits_closes_it_at_once() {
+    let (mut app, _render, _install) = with_work_running();
+    app.send(Message::CloseRequested);
+    let _waiting = app.app.update(Message::EnterPressed);
+    assert!(app.app.question().is_none(), "Enter answered yes");
+    assert!(exits(app.app.update(Message::CloseRequested)));
+}
+
+#[test]
+fn stopping_a_render_asks_first_and_the_question_goes_when_the_render_ends() {
+    let (mut app, render, _install) = with_work_running();
+    app.send(Message::Ask(Confirmation::StopRender));
+    assert!(app.shows("Stop the render?"));
+    app.snapshot("confirm-stop-render");
+    app.click("Keep rendering");
+    assert!(!render.is_cancelled());
+
+    app.send(Message::Ask(Confirmation::StopRender));
+    app.click("Stop the render");
+    assert!(render.is_cancelled());
+    assert_eq!(app.app.question(), None);
+
+    // A question left open about a render that has ended would later be taken for one about another render.
+    app.app.render = RenderState::Running(crate::state::Running::new(CancelToken::new()));
+    app.send(Message::Ask(Confirmation::StopRender));
+    app.send(Message::Render(RenderMessage::Done(Err(
+        RenderFailure::Cancelled,
+    ))));
+    assert_eq!(app.app.question(), None);
 }
 
 #[test]
@@ -1783,6 +2015,12 @@ fn cancelling_an_install_stops_it_at_once_and_what_it_says_later_is_ignored() {
     app.app.install = InstallState::Running(run);
 
     app.click("Cancel");
+    assert_eq!(app.app.question(), Some(Confirmation::StopInstall));
+    assert!(
+        !cancel.is_cancelled(),
+        "nothing stops before the user says so"
+    );
+    app.click("Stop the install");
 
     assert!(cancel.is_cancelled(), "the work is told to stop");
     assert!(

@@ -1,7 +1,6 @@
 # Flight Replay build and check automation. Run `make help` to list the targets.
 
 CARGO   ?= cargo
-NAME    := flight-replay
 APP_PKG := flight-replay
 
 # Extra arguments for the run target: make run ARGS="--some-flag"

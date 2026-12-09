@@ -3,6 +3,7 @@
 
 //! The views: the frame of the wizard and one module per step.
 
+mod confirm;
 pub mod input;
 mod output;
 mod overlay;
@@ -62,10 +63,14 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     ]
     .spacing(12)
     .padding(16);
-    container(column)
+    let page = container(column)
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+    match app.question() {
+        Some(question) => confirm::over(app, page, question),
+        None => page,
+    }
 }
 
 /// The name of the program, and the button of the settings screen at the right, where it is in reach from every step.

@@ -5,8 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Which SRT fields are drawn, and where.
+/// Which SRT fields are drawn, and where. A key that is missing from a settings file keeps its default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag switches one SRT field on or off"

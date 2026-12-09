@@ -21,7 +21,6 @@ pub struct FrameReader {
     stderr: Option<JoinHandle<String>>,
     width: u32,
     height: u32,
-    frames_read: u64,
 }
 
 /// How to decode a video.
@@ -129,7 +128,6 @@ impl FrameReader {
             stderr,
             width,
             height,
-            frames_read: 0,
         })
     }
 
@@ -137,12 +135,6 @@ impl FrameReader {
     #[must_use]
     pub fn frame_bytes(&self) -> usize {
         self.width as usize * self.height as usize * 4
-    }
-
-    /// Number of frames read so far.
-    #[must_use]
-    pub fn frames_read(&self) -> u64 {
-        self.frames_read
     }
 
     /// Reads the next frame into `buffer`, which is resized to one frame.
@@ -162,10 +154,7 @@ impl FrameReader {
         match filled {
             0 => Ok(false),
             n if n < size => Err(FfmpegError::TruncatedFrame),
-            _ => {
-                self.frames_read += 1;
-                Ok(true)
-            }
+            _ => Ok(true),
         }
     }
 

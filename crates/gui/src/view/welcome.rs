@@ -8,7 +8,9 @@ use flight_replay_core::display;
 use iced::widget::{column, image, row, text};
 use iced::{Alignment, Element, Length};
 
-use super::widgets::{action, good, hint, labeled, page, problem, section};
+use super::widgets::{
+    CHECKING_ENCODERS, NO_ENCODER, action, good, hint, labeled, page, problem, section,
+};
 use crate::app::{FlightReplay, ToolsState};
 use crate::logo;
 use crate::message::Message;
@@ -81,10 +83,8 @@ fn encoders_line(app: &FlightReplay) -> Element<'_, Message> {
         return hint("Needs FFmpeg.");
     }
     match app.working_encoders() {
-        None => hint("Checking which video encoders work…"),
-        Some(working) if working.is_empty() => {
-            problem("None works. FFmpeg needs libx264 or a hardware encoder.")
-        }
+        None => hint(CHECKING_ENCODERS),
+        Some(working) if working.is_empty() => problem(NO_ENCODER),
         Some(working) => text(working.join(", ")).into(),
     }
 }

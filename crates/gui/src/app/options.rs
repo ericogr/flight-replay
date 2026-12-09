@@ -17,17 +17,11 @@ use crate::state::FileKind;
 use crate::tasks;
 
 impl FlightReplay {
-    /// The user asked to reset everything: nothing changes until they confirm.
-    pub(super) fn ask_reset_all(&mut self) -> Task<Message> {
-        self.confirming_reset = !self.is_rendering();
-        Task::none()
-    }
-
     /// Brings every setting and preference back to the default, as in the first run. The file is written with the
     /// defaults by the usual save after a message. The video and the files that go with it stay open: they are not
-    /// settings. It does nothing unless [`Self::ask_reset_all`] was answered with a yes.
+    /// settings. It is done when the question about it ([`crate::state::Confirmation::ResetAll`]) is answered with a yes.
     pub(super) fn reset_all(&mut self) -> Task<Message> {
-        if !std::mem::take(&mut self.confirming_reset) || self.is_rendering() {
+        if self.is_rendering() {
             return Task::none();
         }
         let ffmpeg_was_chosen = self.settings.ffmpeg_dir.is_some();
@@ -54,6 +48,7 @@ impl FlightReplay {
         }
         Task::batch([encoders, preview])
     }
+
     pub(super) fn set_draw_osd(&mut self, on: bool) -> Task<Message> {
         self.settings.draw_osd = on;
         self.refresh_preview_if_open()
@@ -142,12 +137,13 @@ impl FlightReplay {
                     self.preferences.selected_preset = None;
                 }
             }
+            // Only a sound that is saved can be the one chosen (see `Preferences::selected_preset`).
             SoundEdit::Preset(name) => {
                 if let Some(preset) = self.settings.presets.get(&name) {
                     self.settings.sound = preset.clone();
+                    self.preferences.selected_preset = Some(name.clone());
+                    self.preset_name = name;
                 }
-                self.preferences.selected_preset = Some(name.clone());
-                self.preset_name = name;
             }
             SoundEdit::PresetName(name) => self.preset_name = name,
             SoundEdit::SavePreset => {

@@ -90,9 +90,8 @@ impl FlightReplay {
             FileKind::Video => self.open_videos(vec![path], Placing::Replace),
             FileKind::Osd | FileKind::Srt => self.set_clip_file(kind, 0, path),
             FileKind::Font => {
-                self.set_file_error(kind, None);
-                self.busy.font = true;
-                tasks::load_font(path)
+                let load = self.start_font_load();
+                tasks::load_font(load, path)
             }
         }
     }
@@ -113,22 +112,12 @@ impl FlightReplay {
     /// Opens a file that was dropped on the window, by what it looks like. Videos dropped together are one flight, so
     /// a video waits a moment for the ones that come with it.
     pub(super) fn open_dropped(&mut self, path: PathBuf) -> Task<Message> {
-        let extension = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let kind = match extension.as_str() {
-            "mp4" | "mov" | "mkv" => FileKind::Video,
-            "osd" => FileKind::Osd,
-            "srt" => FileKind::Srt,
-            "png" => FileKind::Font,
-            _ => {
-                self.notices.push(format!(
-                    "{} is not a video, .osd, .srt or font file",
-                    path.display()
-                ));
-                return Task::none();
-            }
+        let Some(kind) = FileKind::of_path(&path) else {
+            self.notices.push(format!(
+                "{} is not a video, .osd, .srt or font file",
+                path.display()
+            ));
+            return Task::none();
         };
         match kind {
             FileKind::Video => {
@@ -193,6 +182,9 @@ impl FlightReplay {
             // What the user asked for stays asked for: what the files cannot give is left out of the render for now
             // (see `FlightReplay::availability`), and comes back with the file.
             FileKind::Font => {
+                // A font that is being read would come back after it was taken out.
+                self.font_load += 1;
+                self.busy.font = false;
                 self.font = None;
                 self.settings.font_path = None;
                 self.settings.bundled_font = None;
@@ -218,15 +210,22 @@ impl FlightReplay {
     /// Forgets the `.osd` and `.srt` files that were read, and what was read from them. A read that is going on is
     /// overtaken.
     fn drop_files_read(&mut self) {
-        self.osd = None;
+        self.forget_osd();
         self.srt = None;
-        self.telemetry = None;
-        self.osd_load += 1;
         self.srt_load += 1;
-        self.busy.osd = false;
         self.busy.srt = false;
         self.set_file_error(FileKind::Osd, None);
         self.set_file_error(FileKind::Srt, None);
+    }
+
+    /// Forgets the recording that was read and its telemetry. A read of either that is going on is overtaken, and so
+    /// nothing is being read any more.
+    fn forget_osd(&mut self) {
+        self.osd = None;
+        self.telemetry = None;
+        self.osd_load += 1;
+        self.busy.osd = false;
+        self.busy.telemetry = false;
     }
 
     /// Takes the video at this place out of the flight.
@@ -389,6 +388,8 @@ impl FlightReplay {
     /// then there is no recording, and the reasons name the videos that lack one.
     fn reload_osd(&mut self) -> Task<Message> {
         self.osd_load += 1;
+        // The telemetry that is being read is that of the files before: its answer will be ignored.
+        self.busy.telemetry = false;
         self.set_file_error(FileKind::Osd, None);
         let paths: Vec<PathBuf> = self
             .clips
@@ -396,9 +397,7 @@ impl FlightReplay {
             .flat_map(|clip| clip.osd.iter().cloned())
             .collect();
         if self.clips.is_empty() || self.clips.iter().any(|clip| clip.osd.is_empty()) {
-            self.osd = None;
-            self.telemetry = None;
-            self.busy.osd = false;
+            self.forget_osd();
             return Task::none();
         }
         self.busy.osd = true;
@@ -494,9 +493,11 @@ impl FlightReplay {
                 self.set_file_error(FileKind::Osd, None);
                 Task::batch([decoding, self.refresh_preview_if_open()])
             }
+            // The recording read before is not that of the files chosen now.
             Err(error) => {
+                self.forget_osd();
                 self.set_file_error(FileKind::Osd, Some(error));
-                Task::none()
+                self.refresh_preview_if_open()
             }
         }
     }
@@ -516,14 +517,25 @@ impl FlightReplay {
                 self.set_file_error(FileKind::Srt, None);
                 self.refresh_preview_if_open()
             }
+            // The subtitles read before are not those of the files chosen now.
             Err(error) => {
+                self.srt = None;
                 self.set_file_error(FileKind::Srt, Some(error));
-                Task::none()
+                self.refresh_preview_if_open()
             }
         }
     }
 
-    pub(super) fn font_loaded(&mut self, result: Result<Arc<LoadedFont>, String>) -> Task<Message> {
+    /// The font that the read with this number gave. It is dropped if another font was asked for, or the font was taken
+    /// out, meanwhile.
+    pub(super) fn font_loaded(
+        &mut self,
+        load: u64,
+        result: Result<Arc<LoadedFont>, String>,
+    ) -> Task<Message> {
+        if load != self.font_load {
+            return Task::none();
+        }
         self.busy.font = false;
         match result {
             Ok(font) => {
@@ -552,9 +564,16 @@ impl FlightReplay {
 
     /// Starts reading a font that comes with the program.
     pub(super) fn use_bundled_font(&mut self, font: &'static BundledFont) -> Task<Message> {
+        let load = self.start_font_load();
+        tasks::load_bundled_font(load, font)
+    }
+
+    /// A font is about to be read: a read that is going on is overtaken. Gives the number of the new read.
+    fn start_font_load(&mut self) -> u64 {
+        self.font_load += 1;
         self.set_file_error(FileKind::Font, None);
         self.busy.font = true;
-        tasks::load_bundled_font(font)
+        self.font_load
     }
 
     /// The telemetry of the `.osd` files that the load with this number read. It is dropped if the files were read

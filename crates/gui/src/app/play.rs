@@ -16,7 +16,7 @@ use iced::Task;
 use super::FlightReplay;
 use crate::audio::AudioPlayer;
 use crate::message::Message;
-use crate::playback::{self, PlayFrame, PlayRequest, Playback};
+use crate::playback::{self, PREVIEW_SECONDS, PlayFrame, PlayRequest, Playback};
 use crate::tasks;
 use crate::wizard::Step;
 
@@ -26,9 +26,6 @@ const PLAY_TICK_MS: u64 = 250;
 /// How long, in milliseconds, the picture waits after an edit before it starts again with what is chosen. Dragging a
 /// slider makes many edits a second, and each start of the picture runs FFmpeg.
 const RESTART_DELAY_MS: u64 = 150;
-
-/// How much the preview plays, in seconds, at most.
-const PREVIEW_SECONDS: f64 = 10.0;
 
 /// Less than this is not worth playing, in seconds.
 const MIN_PREVIEW_SECONDS: f64 = 0.2;
@@ -49,6 +46,17 @@ pub(super) struct Playing {
     picture: Option<Playback>,
     /// Counts the edits that ask for the picture to start again, so that only the last one does.
     edits: u64,
+}
+
+/// A sound of the preview that is being made: what it was asked for with. The sound plays from the time it was made
+/// for, at the rate it was made at, whatever the user changed while it was made.
+pub(super) struct SoundRequest {
+    /// Tells this sound from an earlier one, which is not played.
+    id: u64,
+    /// The video time that the sound starts at, in seconds.
+    start_s: f64,
+    sample_rate: u32,
+    channels: u16,
 }
 
 impl Playing {
@@ -73,9 +81,11 @@ impl FlightReplay {
         self.playing.is_some()
     }
 
-    /// Stops what is playing, the sound and the picture. The picture shown stays as it is.
+    /// Stops what is playing, the sound and the picture, and what was going to play. The picture shown stays as it
+    /// is.
     pub(super) fn cancel_play(&mut self) {
         self.playing = None;
+        self.sound_request = None;
     }
 
     /// How much of the video can be played from the time of the preview, in seconds. The picture cannot go past the
@@ -100,23 +110,38 @@ impl FlightReplay {
         let Some(seconds) = self.seconds_to_play() else {
             return Task::none();
         };
+        let request = SoundRequest {
+            id: playback::next_id(),
+            start_s: self.preview.time_s,
+            sample_rate: self.settings.sound.audio.sample_rate,
+            channels: self.settings.sound.audio.channels,
+        };
         self.busy.audio = true;
-        tasks::render_audio_preview(
+        let task = tasks::render_audio_preview(
+            request.id,
             self.settings.sound.clone(),
             signals,
             timeline,
-            self.preview.time_s,
+            request.start_s,
             seconds,
-        )
+        );
+        self.sound_request = Some(request);
+        task
     }
 
-    /// The sound is made: plays it with the picture.
+    /// The sound is made: plays it with the picture, from the time it was made for. A sound that is no longer wanted
+    /// is not played: the user left its step, or opened another video, while it was made.
     pub(super) fn audio_rendered(
         &mut self,
+        id: u64,
         result: Result<Arc<Vec<i16>>, String>,
     ) -> Task<Message> {
+        let Some(request) = self.sound_request.take_if(|request| request.id == id) else {
+            // A newer sound is still being made when there is one wanted.
+            self.busy.audio &= self.sound_request.is_some();
+            return Task::none();
+        };
         self.busy.audio = false;
-        // The sound belongs to its step. If the user left the step while it was being made, it is not played there.
         if self.step != Step::Sound {
             return Task::none();
         }
@@ -127,12 +152,11 @@ impl FlightReplay {
                 return Task::none();
             }
         };
-        let audio = &self.settings.sound.audio;
-        let (rate, channels) = (audio.sample_rate, audio.channels);
+        let (rate, channels) = (request.sample_rate, request.channels);
         match AudioPlayer::play(&pcm, rate, channels) {
             Ok(sound) => {
                 let duration_s = pcm.len() as f64 / (f64::from(rate) * f64::from(channels));
-                self.begin_play(self.preview.time_s, duration_s, Some(sound))
+                self.begin_play(request.start_s, duration_s, Some(sound))
             }
             Err(error) => {
                 self.play_error = Some(error);
@@ -180,6 +204,7 @@ impl FlightReplay {
 
     /// Stops the preview, and puts the picture back at the moment that it started from.
     pub(super) fn stop_play(&mut self) -> Task<Message> {
+        self.sound_request = None;
         let Some(playing) = self.playing.take() else {
             return Task::none();
         };

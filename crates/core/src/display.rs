@@ -21,17 +21,14 @@ pub fn clock(seconds: f64) -> String {
 /// hours.
 #[must_use]
 pub fn clock_tenths(seconds: f64) -> String {
-    let total = seconds.max(0.0);
-    let minutes = (total / 60.0).floor();
-    format!("{minutes:.0}:{:04.1}", total - minutes * 60.0)
+    // Rounded to tenths first, so that 59.96 s is 1:00.0 and not 0:60.0.
+    let tenths = (seconds.max(0.0) * 10.0).round_ties_even() as u64;
+    let (minutes, tenths) = (tenths / 600, tenths % 600);
+    format!("{minutes}:{:02}.{}", tenths / 10, tenths % 10)
 }
 
 /// A size in bytes for reading, in decimal units: `950 MB`, `5.2 GB`, `182 GB`.
 #[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "a size for reading does not need every byte"
-)]
 pub fn size(bytes: u64) -> String {
     let bytes = bytes as f64;
     if bytes >= 10e9 {
@@ -71,5 +68,11 @@ mod tests {
         assert_eq!(clock_tenths(1.74), "0:01.7");
         assert_eq!(clock_tenths(83.25), "1:23.2");
         assert_eq!(clock_tenths(3725.0), "62:05.0");
+        assert_eq!(
+            clock_tenths(59.96),
+            "1:00.0",
+            "the tenths carry into the minutes"
+        );
+        assert_eq!(clock_tenths(-1.0), "0:00.0");
     }
 }

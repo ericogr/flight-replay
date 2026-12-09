@@ -5,12 +5,26 @@
 
 use std::path::Path;
 
-use iced::widget::{Column, Row, button, column, container, row, slider, text, tooltip};
+use iced::widget::{
+    Column, Row, button, column, container, row, slider, text, text_input, tooltip,
+};
 use iced::{Alignment, Element, Length, Theme};
 
 use flight_replay_core::paths::file_name;
 
 use crate::message::Message;
+
+/// The width of the label of a control, so that the controls of a section line up.
+const LABEL_WIDTH: f32 = 190.0;
+
+/// The width of a box where a number is typed.
+const NUMBER_WIDTH: f32 = 120.0;
+
+/// What the screens say while the video encoders are being tried.
+pub const CHECKING_ENCODERS: &str = "Checking which video encoders work…";
+
+/// What the screens say when no video encoder works.
+pub const NO_ENCODER: &str = "No video encoder works. FFmpeg needs libx264 or a hardware encoder.";
 
 /// A titled block of controls.
 pub fn section<'a>(
@@ -49,9 +63,12 @@ pub fn good<'a>(content: impl Into<String>) -> Element<'a, Message> {
 
 /// A label on the left and a control on the right.
 pub fn labeled<'a>(label: &'a str, control: impl Into<Element<'a, Message>>) -> Row<'a, Message> {
-    row![text(label).width(Length::Fixed(190.0)), control.into()]
-        .spacing(10)
-        .align_y(Alignment::Center)
+    row![
+        text(label).width(Length::Fixed(LABEL_WIDTH)),
+        control.into()
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
 }
 
 /// A slider with its label, the value and a tooltip.
@@ -74,7 +91,7 @@ pub fn slider_row<'a>(
         3
     };
     let line = row![
-        text(label).width(Length::Fixed(190.0)),
+        text(label).width(Length::Fixed(LABEL_WIDTH)),
         slider(range, value, on_change)
             .step(step)
             .width(Length::Fill),
@@ -82,18 +99,34 @@ pub fn slider_row<'a>(
     ]
     .spacing(10)
     .align_y(Alignment::Center);
-    tooltip(
-        line,
-        container(text(help).size(13))
-            .padding(6)
-            .style(container::rounded_box),
-        tooltip::Position::Top,
-    )
-    .into()
+    tooltip(line, tip(help), tooltip::Position::Top).into()
+}
+
+/// The box of a tooltip.
+fn tip<'a>(content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    container(text(content).size(13))
+        .padding(6)
+        .style(container::rounded_box)
+        .into()
+}
+
+/// A box where a number is typed, with `placeholder` shown while it is empty.
+pub fn number_input<'a>(
+    placeholder: &str,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+) -> Element<'a, Message> {
+    text_input(placeholder, value)
+        .on_input(on_input)
+        .width(Length::Fixed(NUMBER_WIDTH))
+        .into()
 }
 
 /// A button, or the same button greyed out.
-pub fn action(label: &str, message: Option<Message>) -> Element<'_, Message> {
+pub fn action<'a>(
+    label: impl text::IntoFragment<'a>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
     button(text(label)).on_press_maybe(message).into()
 }
 
@@ -101,9 +134,7 @@ pub fn action(label: &str, message: Option<Message>) -> Element<'_, Message> {
 pub fn path_text<'a>(path: &Path) -> Element<'a, Message> {
     tooltip(
         text(file_name(path)),
-        container(text(path.display().to_string()).size(13))
-            .padding(6)
-            .style(container::rounded_box),
+        tip(path.display().to_string()),
         tooltip::Position::Bottom,
     )
     .into()

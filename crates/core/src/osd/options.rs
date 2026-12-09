@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use super::Frame;
 use crate::font::CharacterSize;
 
-/// How the OSD is placed on the picture.
+/// How the OSD is placed on the picture. A key that is missing from a settings file keeps its default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct OsdOptions {
     /// Horizontal offset of the grid, in pixels from the left edge of the picture.
     pub x_offset: i32,

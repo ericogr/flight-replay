@@ -7,6 +7,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Closing the window while a render or an install of FFmpeg runs, stopping a render, and stopping an install now ask
+  first, and say what is lost. The question covers the window until it is answered: Escape or a click beside it keeps
+  working, Enter says yes. "Reset all settings…" asks in the same way.
+
+### Fixed
+
+- Closing the window during a render or an install of FFmpeg closed it at once, which left the `.partial` video, the
+  sound file or the folder of the download behind, and FFmpeg or curl running. Once the user confirms, the window now
+  stops the work and closes when it has cleaned up (at most ten seconds later; closing it again then does not wait).
+- A render or an install that failed unexpectedly (an internal error) left the window waiting forever, with a
+  **Cancel** that did nothing. It now ends as a failure, with a message.
+- An `.osd` or `.srt` file that could not be read left the file read before it in use: the preview and the render drew
+  a file that was no longer chosen. Now nothing is drawn from it, and the error says why.
+- Taking out an `.osd` file while its telemetry was being read left the sound step saying "Reading the telemetry…".
+- The sound of the preview played from the time the slider was at when it was ready, and at the sample rate chosen
+  then, instead of those it was made for. A sound asked for before the user left the sound step and came back was
+  played on return.
+- A clock in a message could read `0:60.0` for a time just under a minute.
+- A settings file with a `[osd]` or `[srt]` table that lacks a key (an older file, or one edited by hand) was refused
+  and reset. The missing keys now take their defaults.
+- A typed time or scale of `inf` or `NaN` was taken as a number.
+- A font that was taken out, or replaced by another, while it was still being read came back when the read ended.
+- The file dialog for the videos did not list `.MKV` files on systems where its filter tells the cases apart.
+
+### Changed
+
+- The message about the free space a render needs gives the sizes as the rest of the program does (`1.2 GB`).
+- FFmpeg is looked for once in each folder: a folder that is both on `PATH` and a usual one is no longer tried twice.
+- The queue gives the time a video took as the rest of the program does (`0:42.5`).
+- Dependencies updated within their versions.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

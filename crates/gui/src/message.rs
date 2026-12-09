@@ -17,7 +17,9 @@ use iced::Point;
 
 use crate::preferences::ThemeChoice;
 use crate::sound_params::Param;
-use crate::state::{FileKind, FolderQueue, LoadedFont, LoadedOsd, LoadedSrt, Placing, ScaleChoice};
+use crate::state::{
+    Confirmation, FileKind, FolderQueue, LoadedFont, LoadedOsd, LoadedSrt, Placing, ScaleChoice,
+};
 use crate::wizard::Step;
 
 /// An edit of the OSD placement.
@@ -93,7 +95,27 @@ pub enum OutputEdit {
 #[derive(Debug, Clone)]
 pub enum RenderMessage {
     Event(Event),
-    Done(Result<Arc<Outcome>, String>),
+    Done(Result<Arc<Outcome>, RenderFailure>),
+}
+
+/// Why a render did not end with a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenderFailure {
+    /// The user stopped it.
+    Cancelled,
+    /// It failed, for this reason.
+    Failed(String),
+}
+
+impl std::fmt::Display for RenderFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => {
+                f.write_str(&flight_replay_core::render::RenderError::Cancelled.to_string())
+            }
+            Self::Failed(reason) => f.write_str(reason),
+        }
+    }
 }
 
 /// What an install of FFmpeg reports.
@@ -125,7 +147,6 @@ pub enum Message {
     CloseSettings,
     /// Download and install FFmpeg, because the user asked for it.
     InstallFfmpeg,
-    CancelInstall,
     /// What the install with this number reports. What an install that was cancelled says is ignored.
     Install(u64, InstallMessage),
     /// Delete the copy of FFmpeg that the application installed.
@@ -172,7 +193,8 @@ pub enum Message {
     MoveOsdFileUp(usize),
     /// The `.srt` files that the load with this number read.
     SrtLoaded(u64, Result<Arc<LoadedSrt>, String>),
-    FontLoaded(Result<Arc<LoadedFont>, String>),
+    /// The font that the load with this number read.
+    FontLoaded(u64, Result<Arc<LoadedFont>, String>),
     /// The telemetry of the `.osd` files that the load with this number read.
     TelemetryReady(u64, Result<Arc<Recording>, String>),
     // layers
@@ -196,7 +218,8 @@ pub enum Message {
     // the preview in motion
     /// Make the motor sound from the time of the preview, and play it with the picture.
     PlayAudio,
-    AudioRendered(Result<Arc<Vec<i16>>, String>),
+    /// The sound that the `PlayAudio` with this number asked for.
+    AudioRendered(u64, Result<Arc<Vec<i16>>, String>),
     /// Play the picture alone from the time of the preview.
     PlayPicture,
     StopPlay,
@@ -208,7 +231,7 @@ pub enum Message {
         play: u64,
         edit: u64,
     },
-    /// A picture of the video playing along with the sound, from the stream with this number.
+    /// A picture of the preview that plays, from the stream with this number.
     PlayFrame(u64, Result<Arc<crate::playback::PlayFrame>, String>),
     // output
     BrowseOutput,
@@ -223,7 +246,6 @@ pub enum Message {
     QueueStart,
     // render
     StartRender,
-    CancelRender,
     Render(RenderMessage),
     OpenOutputFolder,
     /// Show or hide the FFmpeg command before the render.
@@ -233,12 +255,18 @@ pub enum Message {
     // application
     SystemTheme(iced::theme::Mode),
     CloseRequested,
-    /// The user asked to bring every setting back to the default: the program waits for the confirmation.
-    AskResetAll,
-    /// The user changed their mind about the reset.
-    CancelResetAll,
-    /// The user confirmed the reset.
-    ResetAll,
+    /// The window was asked to close, and the work it waits for did not end in time.
+    CloseTimedOut,
+    /// The user asked for something that cannot be undone: the window asks the question before it does it.
+    Ask(Confirmation),
+    /// The open question was answered with a yes.
+    Confirmed,
+    /// The open question was answered with a no.
+    Declined,
+    /// Escape, which no widget took: answers no to a question, or closes the settings screen.
+    EscapePressed,
+    /// Enter, which no widget took: answers yes to a question.
+    EnterPressed,
     /// The time has come to write the settings that changed in a burst of edits.
     SaveSettings,
 }

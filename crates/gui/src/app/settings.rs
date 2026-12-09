@@ -32,14 +32,12 @@ impl FlightReplay {
 
     pub(super) fn close_settings(&mut self) -> Task<Message> {
         self.settings_screen.open = false;
-        // A question left open is not waiting when the user comes back.
-        self.confirming_reset = false;
         Task::none()
     }
 
     /// Starts the install of FFmpeg, if none is going on and no render is.
     pub(super) fn install_ffmpeg(&mut self) -> Task<Message> {
-        if self.is_rendering() || matches!(self.install, InstallState::Running(_)) {
+        if self.work_is_running() {
             return Task::none();
         }
         let Some(build) = Build::for_this_system() else {
@@ -78,6 +76,10 @@ impl FlightReplay {
                 run.progress = Some(progress);
                 Task::none()
             }
+            InstallMessage::Done(_) if self.closing => {
+                self.install = InstallState::Idle;
+                self.close_if_closing()
+            }
             InstallMessage::Done(Ok(())) => {
                 self.install = InstallState::Idle;
                 self.refresh_environment();
@@ -94,7 +96,7 @@ impl FlightReplay {
 
     /// Deletes the copy of FFmpeg that the application installed, and looks again for the one to use.
     pub(super) fn remove_installed_ffmpeg(&mut self) -> Task<Message> {
-        if self.is_rendering() || matches!(self.install, InstallState::Running(_)) {
+        if self.work_is_running() {
             return Task::none();
         }
         if let Err(error) = remove_installed() {

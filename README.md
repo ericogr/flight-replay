@@ -145,7 +145,9 @@ top right). The search order is in [docs/build.md](docs/build.md).
 1. **Welcome.** A summary: the version of the program, where FFmpeg was found and its version, which encoders work,
    the colour scheme, the free disk space and the settings file. **Settings** (the button at the top right, there on
    every step; Escape closes it) is where you install FFmpeg or choose its folder, choose the colour scheme, and
-   "Reset all settings…", which brings every setting back to the default after asking you to confirm. It opens by
+   "Reset all settings…", which brings every setting back to the default after asking you to confirm. What cannot be
+   undone always asks first, over the whole window: resetting, stopping a render or an install, and closing the window
+   while one runs (Escape keeps working, Enter says yes). It opens by
    itself, once, when FFmpeg is missing.
 2. **Input.** Drop the video on the window, or choose it. The `.osd` and `.srt` with the same name next to it are
    opened by themselves. When the goggles recorded the flight in several files, choose or drop all the videos

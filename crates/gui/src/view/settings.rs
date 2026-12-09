@@ -9,11 +9,11 @@ use flight_replay_core::ffmpeg::install::{Build, Stage};
 use iced::Element;
 use iced::widget::{button, column, progress_bar, row, text};
 
-use super::widgets::{action, good, hint, page, problem, section};
+use super::widgets::{CHECKING_ENCODERS, NO_ENCODER, action, good, hint, page, problem, section};
 use crate::app::{FlightReplay, ToolsState};
 use crate::message::Message;
 use crate::preferences::ThemeChoice;
-use crate::state::{InstallRun, InstallState};
+use crate::state::{Confirmation, InstallRun, InstallState};
 
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     page(vec![
@@ -26,7 +26,7 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
 }
 
 fn ffmpeg(app: &FlightReplay) -> Element<'_, Message> {
-    let installing = matches!(app.install, InstallState::Running(_));
+    let installing = app.is_installing();
     let busy = app.is_rendering() || installing;
     let missing = matches!(app.tools, ToolsState::Missing(_));
     let mut content = column![].spacing(8);
@@ -74,10 +74,8 @@ fn ffmpeg(app: &FlightReplay) -> Element<'_, Message> {
 
 fn encoders(app: &FlightReplay) -> Element<'_, Message> {
     match app.working_encoders() {
-        None => hint("Checking which video encoders work…"),
-        Some(working) if working.is_empty() => {
-            problem("No video encoder works. FFmpeg needs libx264 or a hardware encoder.")
-        }
+        None => hint(CHECKING_ENCODERS),
+        Some(working) if working.is_empty() => problem(NO_ENCODER),
         Some(working) => hint(format!("Encoders that work: {}", working.join(", "))),
     }
 }
@@ -144,7 +142,7 @@ fn running(run: &InstallRun) -> Element<'_, Message> {
     column![
         text(line),
         progress_bar(0.0..=total, done),
-        action("Cancel", Some(Message::CancelInstall)),
+        action("Cancel", Some(Message::Ask(Confirmation::StopInstall))),
     ]
     .spacing(8)
     .into()
@@ -192,30 +190,14 @@ fn theme_buttons(app: &FlightReplay) -> Element<'_, Message> {
 
 /// The way back to the default settings. It asks first: it forgets the saved sounds and the choices of every step.
 fn reset_settings(app: &FlightReplay) -> Element<'_, Message> {
-    if !app.confirming_reset {
-        return column![
-            hint(
-                "Brings every choice of every step back to what it was the first time the program ran. The video and the files that are open stay as they are."
-            ),
-            action(
-                "Reset all settings…",
-                (!app.is_rendering()).then_some(Message::AskResetAll)
-            ),
-        ]
-        .spacing(8)
-        .into();
-    }
     column![
-        problem(
-            "Reset all settings? The FFmpeg folder, the font, the colour scheme, the saved sounds and every choice of the steps are forgotten. This cannot be undone."
+        hint(
+            "Brings every choice of every step back to what it was the first time the program ran. The video and the files that are open stay as they are."
         ),
-        row![
-            button(text("Yes, reset everything"))
-                .on_press(Message::ResetAll)
-                .style(button::danger),
-            action("Cancel", Some(Message::CancelResetAll)),
-        ]
-        .spacing(8),
+        action(
+            "Reset all settings…",
+            (!app.is_rendering()).then_some(Message::Ask(Confirmation::ResetAll))
+        ),
     ]
     .spacing(8)
     .into()

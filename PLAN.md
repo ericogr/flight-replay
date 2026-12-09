@@ -983,3 +983,34 @@ These do not block P0. The defaults are used unless the owner changes them.
   the OSD, SRT and sound steps and the summary of the render say what is left out. Checked: `make check` (see the
   checklist of P8 for what the tests cover) and the pictures of the Input step with two videos and with one `.srt`
   missing. Not checked: see the two open boxes of P8.
+- Revision 22, 2026-12-08: a review of the whole code. Fixes: closing the window during a render or an install, once
+  confirmed, stops it and waits (at most `CLOSE_WAIT_MS`, 10 s) for it to clean up before it exits, where it used to leave the `.partial`
+  video, the sound file or the staging folder behind with FFmpeg or curl still running; a panic in the thread of a
+  render or an install ends it as a failure (`catch_unwind` in `tasks::stream_from_thread`) instead of leaving the
+  window waiting; an `.osd` or `.srt` that cannot be read drops the one read before, and taking out an `.osd` while its
+  telemetry is read clears `busy.telemetry`; the sound of the preview carries the request it was made for
+  (`SoundRequest`: its number, start time, rate and channels), so it plays from that time at that rate, and an
+  overtaken one is not played; `clock_tenths` rounds before it splits minutes and seconds; `OsdOptions` and
+  `SrtOptions` take `#[serde(default)]`, so a table with a key missing loads; `parse_number` refuses infinity and NaN.
+  Structure: the render and the previews draw a frame with one function, `overlay::draw_frame` (`OsdOverlay`,
+  `SrtOverlay`, `srt_font`), where each had its own copy; a render failure reaches the window as a type
+  (`RenderFailure`), not as a string compared with the text of `RenderError::Cancelled`; the unused
+  `FrameReader::frames_read` is gone; the install uses `paths::folder_or_current`; the folders FFmpeg is looked for in
+  are each tried once; `RenderError::NotEnoughSpace` writes sizes with `display::size`; the unused `NAME` of the
+  Makefile is gone. Dependencies: `cargo update` within the versions and the MSRV. Not taken: `rfd` 0.18 (needs Rust
+  1.92), `zip` 9.9, `uuid` 1.29 and `ordered-float` 5.5 (need 1.89): each would raise the MSRV of 1.88; `sha2` 0.11,
+  because `iced_test` still pulls 0.10 and both would be built. Confirmations: closing the window while a render or an
+  install runs, stopping a render, stopping an install and resetting the settings ask first, in one modal over the
+  window (`Confirmation`, `app/confirm.rs`, `view/confirm.rs`), in place of the question of the reset that was drawn
+  in its section; Escape or a click beside the box answers no, Enter yes. A native message box (`rfd`) was not used:
+  on Linux it needs `zenity`, which is not always installed, and the simulator cannot test it. Checked: `make check`,
+  `make cross-lint`, a test for each fix that fails without it, the pictures of the questions in the light and dark
+  schemes. Not checked: closing the real window during a render or an install, and the keys on a real window (the
+  tests drive the messages, not a window). A second pass over the window: a read of the font carries a number like
+  those of the `.osd` and `.srt` (`font_load`), so a font taken out or replaced while it is read does not come back;
+  the kind of a dropped file comes from `FileKind::extensions` (`FileKind::of_path`), where it had a list of its own
+  that lacked `.MKV` in the dialog; `is_installing` and `work_is_running` replace five copies of the same test;
+  `EncoderInfo::kind`, `widgets::number_input`, `widgets::tip`, the label width and the words about the encoders are
+  each in one place; `PREVIEW_SECONDS` lives in `playback` and names the Play button; `tasks::blocking` is private and
+  reports a panic with the same words as a stream; choosing a saved sound that is not in the file chooses nothing.
+  Checked: `make check`, a test of the font that fails without the fix, a test of `FileKind::of_path`.

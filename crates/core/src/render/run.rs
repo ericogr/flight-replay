@@ -15,9 +15,9 @@ use image::RgbaImage;
 
 use super::events::{Event, Stage};
 use super::plan::{Mode, Overwrite, RenderPlan, ResolvedWindow, VideoOutput};
-use crate::assets::SRT_FONT;
 use crate::audio::{pcm16le, write_wav_header};
 use crate::cancel::CancelToken;
+use crate::display;
 use crate::ffmpeg::{
     AudioInput, EncodeJob, EncodeProcess, FfmpegError, FrameReader, Tools, VideoEncoding,
     VideoInput, probe,
@@ -25,7 +25,7 @@ use crate::ffmpeg::{
 use crate::font::{CharacterSize, ScaledFont};
 use crate::footage::Slice;
 use crate::osd::OsdFile;
-use crate::overlay::{chroma_background, draw_osd, draw_srt};
+use crate::overlay::{self, OsdOverlay, SrtOverlay, chroma_background};
 use crate::paths::{file_name, folder_or_current, free_space, has_room, parent_folder};
 use crate::synth::{
     Engine, EngineError, RenderStats, SignalError, SignalSet, SoundSettings, frames_for,
@@ -55,8 +55,8 @@ pub enum RenderError {
     SourceHasAudio,
     /// There is not enough free space for the temporary sound file.
     #[error(
-        "the sound of this render needs about {} MB of free space in {}, and only {} MB are free",
-        .needed / 1_000_000, .dir.display(), .available / 1_000_000
+        "the sound of this render needs about {} of free space in {}, and only {} are free",
+        display::size(*.needed), .dir.display(), display::size(*.available)
     )]
     NotEnoughSpace {
         /// Bytes the sound file needs.
@@ -479,31 +479,33 @@ impl<'a> Layers<'a> {
                     .font
                     .scaled(CharacterSize::for_video_height(plan.footage.info().height))
             }),
-            srt_font: FontRef::try_from_slice(SRT_FONT).expect("the bundled font is valid"),
+            srt_font: overlay::srt_font(),
             timeline,
         }
     }
 
     /// Draws the OSD and the SRT data of video time `time_s` on the picture.
     fn draw(&self, canvas: &mut RgbaImage, time_s: f64) {
-        if let (Some(layer), Some(font), Some(osd), Some(timeline)) = (
+        let osd = match (
             &self.plan.osd_layer,
             &self.font,
             &self.plan.osd,
             &self.timeline,
         ) {
-            draw_osd(
-                canvas,
-                timeline.osd_frame(osd, time_s),
+            (Some(layer), Some(font), Some(file), Some(timeline)) => Some(OsdOverlay {
+                file,
                 font,
-                &layer.options,
-            );
-        }
-        if let Some(layer) = &self.plan.srt_layer
-            && let Some(data) = layer.file.cue_at(time_s).and_then(|cue| cue.data.as_ref())
-        {
-            draw_srt(canvas, data, &self.srt_font, &layer.options);
-        }
+                options: &layer.options,
+                timeline,
+            }),
+            _ => None,
+        };
+        let srt = self.plan.srt_layer.as_ref().map(|layer| SrtOverlay {
+            file: &layer.file,
+            options: &layer.options,
+            font: &self.srt_font,
+        });
+        overlay::draw_frame(canvas, time_s, osd.as_ref(), srt.as_ref());
     }
 }
 
@@ -715,6 +717,6 @@ mod tests {
         assert!(check_free_space(&dir, 1).is_ok());
         let error = check_free_space(&dir, u64::MAX / 4).unwrap_err();
         assert!(matches!(error, RenderError::NotEnoughSpace { .. }));
-        assert!(error.to_string().contains("MB of free space"));
+        assert!(error.to_string().contains("of free space"), "{error}");
     }
 }

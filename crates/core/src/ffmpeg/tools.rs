@@ -255,7 +255,19 @@ fn candidate_dirs(hints: &[PathBuf]) -> Vec<PathBuf> {
 
     // The copy that Flight Replay installed itself comes last: an FFmpeg of the user always wins over it.
     dirs.extend(Tools::managed_dir());
-    dirs
+    without_repeats(dirs)
+}
+
+/// The folders in the same order, each once and none empty: a folder that is both on `PATH` and a usual one (such as
+/// `/usr/bin`) would otherwise have its programs run twice when they are refused.
+fn without_repeats(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut kept: Vec<PathBuf> = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        if !dir.as_os_str().is_empty() && !kept.contains(&dir) {
+            kept.push(dir);
+        }
+    }
+    kept
 }
 
 #[cfg(target_os = "macos")]
@@ -410,6 +422,16 @@ mod tests {
             pick("ffmpeg", &[], by_folder),
             Err(FfmpegError::NotFound { .. })
         ));
+    }
+
+    #[test]
+    fn each_folder_is_looked_in_once() {
+        let dirs = without_repeats(
+            ["/usr/bin", "", "/opt/ff", "/usr/bin", "/opt/ff"]
+                .map(PathBuf::from)
+                .to_vec(),
+        );
+        assert_eq!(dirs, [PathBuf::from("/usr/bin"), PathBuf::from("/opt/ff")]);
     }
 
     #[test]
