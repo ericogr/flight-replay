@@ -8,7 +8,9 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
+use flight_replay_core::ffmpeg::Tools;
 use flight_replay_core::font::{CharacterSize, FontSheet, ScaledFont};
 use flight_replay_core::timeline::{ScaleMode, SyncOptions, Timeline};
 use image::{Rgba, RgbaImage};
@@ -87,4 +89,16 @@ pub fn assert_golden(name: &str, image: &RgbaImage, tolerance: u8) {
         worst <= tolerance,
         "{name} differs from its golden image by up to {worst} (allowed {tolerance})"
     );
+}
+
+/// Stream-copy MD5 of the first video stream (the MD5 muxer hashes the packets as they are).
+pub fn video_md5(tools: &Tools, path: &Path) -> String {
+    let output = Command::new(tools.ffmpeg())
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:v:0", "-c", "copy", "-f", "md5", "-"])
+        .output()
+        .expect("ffmpeg runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.trim().trim_start_matches("MD5=").to_owned()
 }

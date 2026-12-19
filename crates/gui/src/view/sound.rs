@@ -8,7 +8,7 @@ use iced::Length;
 use iced::widget::{checkbox, column, pick_list, row, text, text_input};
 
 use super::preview_view::{play_controls, play_quality_note, preview_block, sync_block};
-use super::widgets::{action, good, hint, labeled, page, problem, section, slider_row};
+use super::widgets::{action, bullet, good, hint, labeled, page, problem, section, slider_row};
 use crate::app::FlightReplay;
 use crate::message::{Message, SoundEdit};
 use crate::sound_params::{self, Group};
@@ -62,7 +62,7 @@ fn coverage(app: &FlightReplay) -> Element<'_, Message> {
         Ok(signals) => {
             let mut lines = column![good(signals.describe())].spacing(4);
             for warning in &signals.warnings {
-                lines = lines.push(hint(format!("• {warning}")));
+                lines = lines.push(bullet(warning));
             }
             if !signals.turn_on.is_empty() {
                 lines = lines.push(turn_on_hint(&signals.turn_on));

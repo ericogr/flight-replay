@@ -31,6 +31,12 @@ pub struct SrtOptions {
     pub show_bitrate: bool,
     /// Distance from the goggles.
     pub show_distance: bool,
+    /// Temperature of the video transmitter (diagnostic SRT lines only).
+    pub show_sky_temp: bool,
+    /// Temperature of the goggles (diagnostic SRT lines only).
+    pub show_ground_temp: bool,
+    /// Signal to noise ratio at the goggles and at the aircraft (diagnostic SRT lines only).
+    pub show_snr: bool,
 }
 
 impl Default for SrtOptions {
@@ -45,6 +51,9 @@ impl Default for SrtOptions {
             show_latency: true,
             show_bitrate: true,
             show_distance: true,
+            show_sky_temp: false,
+            show_ground_temp: false,
+            show_snr: false,
         }
     }
 }

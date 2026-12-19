@@ -109,7 +109,7 @@ impl FrameReader {
 
     /// Starts decoding `input`.
     ///
-    /// The width and height are the picture size reported by [`super::probe`].
+    /// The width and height are the picture size reported by [`probe()`](super::probe()).
     pub fn open(tools: &Tools, input: &Path, options: &DecodeOptions) -> Result<Self, FfmpegError> {
         let mut command = command(tools.ffmpeg());
         command

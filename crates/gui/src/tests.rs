@@ -18,6 +18,7 @@ use flight_replay_core::ffmpeg::install::{Build, Progress, Stage};
 use flight_replay_core::ffmpeg::{DecodeOptions, FrameReader, Tools, probe};
 use flight_replay_core::font::{BundledFont, CharacterSize};
 use flight_replay_core::osd::Coverage;
+use flight_replay_core::srt::SrtField;
 use flight_replay_core::synth::{
     AircraftKind, MOTOR_PRESETS, SoundSettings, Stopped, motor_preset_in_use,
 };
@@ -884,6 +885,54 @@ fn a_file_that_cannot_be_read_takes_the_place_of_the_one_before() {
 }
 
 #[test]
+fn an_srt_file_with_no_readable_line_is_flagged_on_the_input_step() {
+    const UNREADABLE_SRT: &str =
+        "This SRT file has no line Flight Replay can read, so no SRT data will be drawn from it.";
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = clip_with(&app, "flight", &["srt"]);
+    app.send(Message::FileDropped(video));
+    app.send(Message::GoTo(Step::Input));
+    assert!(app.app.srt.as_ref().is_some_and(|srt| srt.file.has_data()));
+    assert!(!app.shows(UNREADABLE_SRT));
+
+    // A file with timed subtitles of text the goggles do not write: it loads, but there is nothing to draw.
+    let unreadable = app.path("unreadable.srt");
+    std::fs::write(&unreadable, "1\n00:00:00,000 --> 00:00:00,150\nHello\n").expect("a file");
+    app.send(Message::FileChosen(FileKind::Srt, Some(unreadable)));
+    assert!(app.app.srt.as_ref().is_some_and(|srt| !srt.file.has_data()));
+    app.snapshot("11-srt-unreadable");
+    assert!(app.shows(UNREADABLE_SRT));
+}
+
+#[test]
+fn a_field_the_srt_file_does_not_hold_cannot_be_ticked() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = clip_with(&app, "flight", &["srt"]);
+    app.send(Message::FileDropped(video));
+    app.send(Message::GoTo(Step::Srt));
+    // The plain format has the distance and no temperature.
+    assert!(app.shows("Distance"));
+    assert!(app.shows("VTX temperature (not in this SRT file)"));
+    assert!(!app.shows("Distance (not in this SRT file)"));
+
+    // The diagnostic format is the other way round, and the choice made before is kept.
+    app.send(Message::Srt(SrtEdit::Field(SrtField::Distance, true)));
+    app.send(Message::FileChosen(
+        FileKind::Srt,
+        Some(fixture("clip-3s-diagnostic.srt")),
+    ));
+    assert!(app.shows("Distance (not in this SRT file)"));
+    assert!(app.shows("VTX temperature"));
+    assert!(!app.shows("VTX temperature (not in this SRT file)"));
+    assert!(app.app.settings.srt.show_distance, "the choice is kept");
+    app.snapshot("4b-srt-diagnostic-fields");
+}
+
+#[test]
 fn the_telemetry_of_a_file_that_was_taken_out_is_not_awaited() {
     let Some(mut app) = Harness::start() else {
         return;
@@ -930,7 +979,7 @@ fn a_flight_of_two_videos_is_rendered_as_one_video() {
     write_font(&font);
     app.send(Message::FileDropped(font));
     let [first, second] = two_files_of_a_flight(&app, [&["osd", "srt"], &["osd", "srt"]]);
-    drop_together(&mut app, &[first.clone(), second]);
+    drop_together(&mut app, &[first, second]);
     app.app.settings.draw_srt = true;
     app.send(Message::GoTo(Step::Render));
     let total = app.app.footage.as_ref().unwrap().info().duration_s;

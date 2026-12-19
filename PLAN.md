@@ -1014,3 +1014,21 @@ These do not block P0. The defaults are used unless the owner changes them.
   each in one place; `PREVIEW_SECONDS` lives in `playback` and names the Play button; `tasks::blocking` is private and
   reports a panic with the same words as a stream; choosing a saved sound that is not in the file chooses nothing.
   Checked: `make check`, a test of the font that fails without the fix, a test of `FileKind::of_path`.
+- Revision 23, 2026-12-19: the diagnostic SRT of newer Walksnail firmware. A recording whose `.srt` held only lines like
+  `CH:3 MCS:4 ... GSNR:22.0 SSNR:10.0 Gtemp:71 Stemp:53 Delay:37ms ...` got no SRT data on the picture: `SrtData::parse`
+  required a `Signal` field and dropped every line, and nothing said so. `SrtData` fields are now `Option`, a line is data
+  when it holds any known field, and a field a line lacks is left out of the text (`overlay::srt_text`) instead of drawn
+  as zero. The diagnostic fields are read (`Delay`, `CH`, `GSNR`, `SSNR`, `Gtemp`, `Stemp`) and three options show them
+  (`show_sky_temp`, `show_ground_temp`, `show_snr`, off by default so the picture of existing users does not change).
+  Which of `G`/`S` is the VTX is an inference from the naming and the data, written in `docs/formats/srt.md`; the bare
+  number after `SErr` is not read, because it is not known to be the bitrate. The Input step flags an `.srt` with no
+  readable line (`SrtFile::has_data`). Checked: `make check`, a picture of a frame of the real recording with the new
+  fields, the unit tests of both formats, a fixture cut from the real file. Not checked: the diagnostic format of any
+  firmware other than the one of this recording. The SRT step greys out a field the file does not
+  hold (`SrtFile::fields`, kept in `LoadedSrt`), and the ten checkboxes and messages became one `SrtField`. A review of
+  the whole code followed (listed under "Changed" in the
+  changelog): two module cycles removed (`ffmpeg` -> `config` and `osd` <-> `font`), copies of catalog keys and of an
+  error message replaced by one definition, code that nothing used removed, stale lines of `deny.toml` removed.
+  Looked at and left: `Field::desc` of the telemetry catalog is never read, but it documents each column; the 217
+  `pub` items that `unreachable_pub` reports are in the binary crate and in private modules, where `pub` is the style of
+  the project.

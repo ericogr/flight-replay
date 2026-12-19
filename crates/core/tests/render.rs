@@ -7,7 +7,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::ffmpeg::{DecodeOptions, FrameReader, Tools, VideoInfo, probe};
@@ -83,19 +82,6 @@ fn run(
     render(tools, plan, &CancelToken::new(), &mut |_| {})
 }
 
-fn video_md5(tools: &Tools, path: &Path) -> String {
-    let output = Command::new(tools.ffmpeg())
-        .args(["-v", "error", "-i"])
-        .arg(path)
-        .args(["-map", "0:v:0", "-c", "copy", "-f", "md5", "-"])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .trim_start_matches("MD5=")
-        .to_owned()
-}
-
 fn first_frame(tools: &Tools, path: &Path) -> RgbaImage {
     let info = probe(tools, path).unwrap();
     let mut reader =
@@ -126,8 +112,8 @@ fn the_sound_alone_copies_the_video_and_adds_audio() {
 
     assert_eq!(outcome.mode, Mode::SoundOnly);
     assert_eq!(
-        video_md5(&tools, &plan.footage.first().path),
-        video_md5(&tools, &outcome.output),
+        common::video_md5(&tools, &plan.footage.first().path),
+        common::video_md5(&tools, &outcome.output),
         "the video stream is untouched"
     );
     let check = outcome.check.unwrap();

@@ -4,6 +4,8 @@
 //! Integration tests that run the real `ffmpeg` and `ffprobe`. Each test prints a message and returns early
 //! when the programs cannot be found.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,18 +26,6 @@ fn tools() -> Option<Tools> {
             None
         }
     }
-}
-
-/// Stream-copy MD5 of the first video stream (the MD5 muxer hashes the packets as they are).
-fn video_md5(tools: &Tools, path: &Path) -> String {
-    let output = Command::new(tools.ffmpeg())
-        .args(["-v", "error", "-i"])
-        .arg(path)
-        .args(["-map", "0:v:0", "-c", "copy", "-f", "md5", "-"])
-        .output()
-        .expect("ffmpeg runs");
-    let text = String::from_utf8_lossy(&output.stdout);
-    text.trim().trim_start_matches("MD5=").to_owned()
 }
 
 /// Duration of each stream, in seconds, as ffprobe reports it.
@@ -140,8 +130,8 @@ fn copy_with_sound_keeps_the_video_stream_and_matches_the_durations() {
     assert!(!job.partial_path().exists(), "the partial file is renamed");
 
     assert_eq!(
-        video_md5(&tools, &fixture()),
-        video_md5(&tools, &output),
+        common::video_md5(&tools, &fixture()),
+        common::video_md5(&tools, &output),
         "video packets are copied"
     );
 

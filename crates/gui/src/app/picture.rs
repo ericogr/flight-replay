@@ -18,7 +18,7 @@ use crate::wizard::PreviewLayers;
 
 impl FlightReplay {
     /// What the step being shown wants on its picture, which is not all that is there to be drawn: see
-    /// [`Step::preview_layers`].
+    /// [`crate::wizard::Step::preview_layers`].
     fn step_layers(&self) -> PreviewLayers {
         self.step.preview_layers(self.preferences.show_other_layers)
     }

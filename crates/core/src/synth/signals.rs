@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use super::engine::Controls;
 use super::settings::{SoundSettings, Stopped};
+use crate::telemetry::catalog::KEY_BATT_V;
 use crate::telemetry::{Series, Table, format_value};
 
 /// The roles telemetry plays in the sound model.
@@ -329,9 +330,10 @@ impl SignalSet {
 
         if settings.motor.battery_gain != 0.0 {
             let mut effect = "the motor pitch will not follow the battery voltage".to_owned();
-            if table.has_column("osd_batt_v") {
-                effect.push_str(
-                    " (the OSD only shows the voltage of the whole pack, osd_batt_v, and the model needs it per cell)",
+            if table.has_column(KEY_BATT_V) {
+                let _ = write!(
+                    effect,
+                    " (the OSD only shows the voltage of the whole pack, {KEY_BATT_V}, and the model needs it per cell)"
                 );
             }
             self.note_lost(Role::CellVoltage, "per-cell battery voltage", &effect);

@@ -88,6 +88,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 show_time: true,
                 show_sky_battery: true,
                 show_ground_battery: true,
+                show_sky_temp: true,
+                show_ground_temp: true,
+                show_snr: true,
                 ..SrtOptions::default()
             };
             draw_srt(&mut canvas, data, &font, &options);

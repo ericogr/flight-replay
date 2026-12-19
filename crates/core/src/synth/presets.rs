@@ -600,7 +600,7 @@ mod tests {
         settings.loudness.current_full_a = 40.0;
         settings.motor.battery_gain = 1.5;
         settings.wind.gain = 0.7;
-        let before = settings.clone();
+        let before = settings;
 
         for preset in MOTOR_PRESETS {
             let mut applied = before.clone();
@@ -703,7 +703,7 @@ mod tests {
         settings.motor.battery_gain = 1.5;
         settings.wind.gain = 0.7;
         settings.gforce.gain = 0.4;
-        let before = settings.clone();
+        let before = settings;
         for kind in AircraftKind::ALL {
             let mut applied = before.clone();
             kind.apply(&mut applied);

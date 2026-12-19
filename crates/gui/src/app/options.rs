@@ -91,13 +91,7 @@ impl FlightReplay {
     pub(super) fn edit_srt(&mut self, edit: SrtEdit) -> Task<Message> {
         let srt = &mut self.settings.srt;
         match edit {
-            SrtEdit::Time(v) => srt.show_time = v,
-            SrtEdit::SkyBattery(v) => srt.show_sky_battery = v,
-            SrtEdit::GroundBattery(v) => srt.show_ground_battery = v,
-            SrtEdit::Signal(v) => srt.show_signal = v,
-            SrtEdit::Latency(v) => srt.show_latency = v,
-            SrtEdit::Bitrate(v) => srt.show_bitrate = v,
-            SrtEdit::Distance(v) => srt.show_distance = v,
+            SrtEdit::Field(field, on) => srt.set(field, on),
             SrtEdit::PositionX(v) => srt.position_percent.0 = v,
             SrtEdit::PositionY(v) => srt.position_percent.1 = v,
             SrtEdit::Scale(v) => srt.scale = v,

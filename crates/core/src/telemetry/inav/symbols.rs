@@ -4,11 +4,11 @@
 // Ported from fpv-motorsound, internal/inav/symbols.go (Apache-2.0, Copyright 2026 EricoGR). Its glyph table was
 // taken from fpv-osd-decoder (MIT, Copyright (c) 2026 EricoGR), which generated it from the `osd_symbols.h` header
 // of INAV 9.1.0. The names are this project's: they say how the rules read the glyph (as a unit, a label or an
-// icon), not what the firmware calls it. A code that no rule reads has no name here and is reported by its number.
+// icon), not what the firmware calls it. A code with no name here is reported by its number.
 //
 // Converted to Rust once, by a script. This file is now the source of truth.
 
-//! Glyph codes of the INAV OSD font that the rules read. A code is the position of a character in the
+//! Glyph codes of the INAV OSD font that the rules read, and the names of some more. A code is the position of a character in the
 //! 512-character font.
 
 #![allow(missing_docs)]
@@ -18,13 +18,10 @@ pub const ICON_LINK_QUALITY: u16 = 0x02;
 pub const LABEL_LATITUDE: u16 = 0x03;
 pub const LABEL_LONGITUDE: u16 = 0x04;
 pub const ICON_AZIMUTH: u16 = 0x05;
-pub const ICON_TELEMETRY_0: u16 = 0x06;
-pub const ICON_TELEMETRY_1: u16 = 0x07;
 pub const ICON_SATELLITE_LEFT: u16 = 0x08;
 pub const ICON_SATELLITE_RIGHT: u16 = 0x09;
 pub const UNIT_DEGREES: u16 = 0x0B;
 pub const ICON_HEADING: u16 = 0x0C;
-pub const ICON_SCALE: u16 = 0x0D;
 pub const LABEL_HDOP_LEFT: u16 = 0x0E;
 pub const LABEL_HDOP_RIGHT: u16 = 0x0F;
 pub const ICON_HOME: u16 = 0x10;
@@ -41,9 +38,6 @@ pub const UNIT_MAH_PER_NM_0: u16 = 0x60;
 pub const UNIT_MAH_PER_NM_1: u16 = 0x61;
 pub const UNIT_MILLIOHM: u16 = 0x62;
 pub const ICON_BATTERY_FULL: u16 = 0x63;
-pub const ICON_BATTERY_LEVEL_5: u16 = 0x64;
-pub const ICON_BATTERY_LEVEL_4: u16 = 0x65;
-pub const ICON_BATTERY_LEVEL_3: u16 = 0x66;
 pub const ICON_BATTERY_EMPTY: u16 = 0x69;
 pub const UNIT_AMP: u16 = 0x6A;
 pub const UNIT_MAH_PER_KM_0: u16 = 0x6B;
@@ -102,7 +96,6 @@ pub const ICON_PITCH_UP: u16 = 0xB0;
 pub const ICON_PITCH_DOWN: u16 = 0xBB;
 pub const ICON_GFORCE: u16 = 0xBC;
 pub const ICON_GFORCE_X: u16 = 0xBD;
-pub const ICON_GFORCE_Y: u16 = 0xBE;
 pub const ICON_GFORCE_Z: u16 = 0xBF;
 pub const ICON_BARO_TEMPERATURE: u16 = 0xC0;
 pub const ICON_IMU_TEMPERATURE: u16 = 0xC1;
@@ -121,18 +114,16 @@ pub const UNIT_CLIMB_M_1: u16 = 0xD9;
 pub const ICON_REMAINING_MINUTES: u16 = 0xDA;
 pub const ICON_REMAINING_HOURS: u16 = 0xDB;
 pub const ICON_GROUND_COURSE: u16 = 0xDC;
-pub const ICON_ALERT: u16 = 0xDD;
 pub const ICON_MIN_GROUND_SPEED: u16 = 0xDE;
 pub const ICON_CROSS_TRACK_ERROR: u16 = 0xFC;
 pub const ICON_BLACKBOX: u16 = 0xFE;
-pub const ARTIFICIAL_HORIZON_START: u16 = 0x14C;
 pub const ICON_REMAINING_DISTANCE: u16 = 0x167;
 pub const ICON_ODOMETER: u16 = 0x168;
 pub const LABEL_RX_BAND: u16 = 0x169;
 pub const LABEL_RX_MODE: u16 = 0x16A;
-pub const CROSSHAIR_TYPE_7: u16 = 0x19C;
 
-/// Names of the glyph codes that the rules read, sorted by code.
+/// Names of the glyph codes the program knows, sorted by code: the ones the rules read above, and a few more that
+/// are named so that they are not reported as unknown text. The names go into the keys of the raw columns.
 pub const NAMES: &[(u16, &str)] = &[
     (0x01, "ICON_RSSI"),
     (0x02, "ICON_LQ"),

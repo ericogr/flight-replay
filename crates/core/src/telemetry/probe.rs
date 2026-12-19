@@ -7,6 +7,10 @@
 //! compare the values with the OSD burned into the video frame at that time. If the mapping is right they agree
 //! within one OSD frame (about 0.15 s).
 
+use super::catalog::{
+    KEY_AIR_SPEED_KMH, KEY_ALTITUDE_M, KEY_CURRENT_A, KEY_FLIGHT_MODE, KEY_FLIGHT_TIME_S,
+    KEY_MAH_USED, KEY_MESSAGE, KEY_THROTTLE_PCT,
+};
 use super::table::Table;
 use crate::timeline::Timeline;
 
@@ -16,14 +20,14 @@ pub const CARRY_MAX_AGE_S: f64 = 2.0;
 
 /// The columns shown by default.
 pub const DEFAULT_PROBE_COLUMNS: [&str; 8] = [
-    "osd_flight_time_s",
-    "osd_throttle_pct",
-    "osd_current_a",
-    "osd_air_speed_kmh",
-    "osd_altitude_m",
-    "osd_mah_used",
-    "osd_flight_mode",
-    "osd_message",
+    KEY_FLIGHT_TIME_S,
+    KEY_THROTTLE_PCT,
+    KEY_CURRENT_A,
+    KEY_AIR_SPEED_KMH,
+    KEY_ALTITUDE_M,
+    KEY_MAH_USED,
+    KEY_FLIGHT_MODE,
+    KEY_MESSAGE,
 ];
 
 /// Where a video time falls on the telemetry.

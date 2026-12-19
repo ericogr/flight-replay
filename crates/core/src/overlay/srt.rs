@@ -4,53 +4,70 @@
 // Adapted from walksnail-osd-tool, backend/src/overlay/srt.rs (GPL-3.0-only), Copyright (C) Alexander van Saase.
 // Modified for Flight Replay: the text is built by a function that can be tested, and the font is passed in.
 
-use std::fmt::Write as _;
-
 use ab_glyph::FontRef;
 use image::{Rgba, RgbaImage};
 
 use super::text::draw_text;
-use crate::srt::{SrtData, SrtOptions};
+use crate::srt::{SrtData, SrtField, SrtOptions};
 
 /// Colour of the SRT text.
 pub const SRT_TEXT_COLOR: Rgba<u8> = Rgba([240, 240, 240, 255]);
 
+/// Space between two fields of the text.
+const FIELD_GAP: &str = "  ";
+
 /// The text of the enabled SRT fields, with two spaces between fields, as drawn on the picture.
+///
+/// A field the data does not hold (the diagnostic lines have no distance, the plain ones no temperature) is left
+/// out, whatever the options say.
 #[must_use]
 pub fn srt_text(data: &SrtData, options: &SrtOptions) -> String {
-    let mut text = String::new();
-    if options.show_time {
-        let minutes = data.flight_time_s / 60;
-        let seconds = data.flight_time_s % 60;
-        let _ = write!(text, "Time:{minutes}:{seconds:0>2}  ");
+    let fields: Vec<String> = SrtField::ALL
+        .into_iter()
+        .filter(|field| options.is_on(*field))
+        .filter_map(|field| field_text(field, data))
+        .collect();
+    fields.join(FIELD_GAP)
+}
+
+/// The text of one field, or `None` if the data does not hold it.
+fn field_text(field: SrtField, data: &SrtData) -> Option<String> {
+    match field {
+        SrtField::Time => time(data),
+        SrtField::SkyBattery => volts("SBat", data.sky_battery_v),
+        SrtField::GroundBattery => volts("GBat", data.ground_battery_v),
+        SrtField::Signal => data.signal.map(|v| format!("Signal:{v}")),
+        SrtField::Latency => data.latency_ms.map(|v| format!("Latency:{v:>3}ms")),
+        SrtField::Bitrate => data.bitrate_mbps.map(|v| format!("Bitrate:{v:>4.1}Mbps")),
+        SrtField::Distance => data.distance_m.map(distance),
+        SrtField::SkyTemp => data.sky_temp_c.map(|v| format!("VTX:{v}\u{b0}C")),
+        SrtField::GroundTemp => data.ground_temp_c.map(|v| format!("Goggles:{v}\u{b0}C")),
+        SrtField::Snr => snr(data),
     }
-    if options.show_sky_battery {
-        let _ = write!(text, "SBat:{:>4.1}V  ", data.sky_battery_v);
+}
+
+fn time(data: &SrtData) -> Option<String> {
+    data.flight_time_s
+        .map(|s| format!("Time:{}:{:0>2}", s / 60, s % 60))
+}
+
+fn volts(name: &str, value: Option<f32>) -> Option<String> {
+    value.map(|v| format!("{name}:{v:>4.1}V"))
+}
+
+fn distance(metres: u32) -> String {
+    if metres > 999 {
+        format!("Distance:{:.2}km", f64::from(metres) / 1000.0)
+    } else {
+        format!("Distance:{metres:>3}m")
     }
-    if options.show_ground_battery {
-        let _ = write!(text, "GBat:{:>4.1}V  ", data.ground_battery_v);
-    }
-    if options.show_signal {
-        let _ = write!(text, "Signal:{}  ", data.signal);
-    }
-    if options.show_latency {
-        let _ = write!(text, "Latency:{:>3}ms  ", data.latency_ms);
-    }
-    if options.show_bitrate {
-        let _ = write!(text, "Bitrate:{:>4.1}Mbps  ", data.bitrate_mbps);
-    }
-    if options.show_distance {
-        if data.distance_m > 999 {
-            let _ = write!(
-                text,
-                "Distance:{:.2}km",
-                f64::from(data.distance_m) / 1000.0
-            );
-        } else {
-            let _ = write!(text, "Distance:{:>3}m", data.distance_m);
-        }
-    }
-    text
+}
+
+/// The ratios of the goggles and of the aircraft, in that order. Both are read together, so one without the other
+/// is left out.
+fn snr(data: &SrtData) -> Option<String> {
+    let (ground, sky) = (data.ground_snr_db?, data.sky_snr_db?);
+    Some(format!("SNR:{ground:.1}/{sky:.1}dB"))
 }
 
 /// Draws the enabled SRT fields on `canvas`.
@@ -75,14 +92,14 @@ mod tests {
 
     fn data() -> SrtData {
         SrtData {
-            signal: 4,
-            channel: 7,
-            flight_time_s: 125,
-            sky_battery_v: 15.9,
-            ground_battery_v: 7.8,
-            latency_ms: 37,
-            bitrate_mbps: 25.0,
-            distance_m: 2,
+            signal: Some(4),
+            flight_time_s: Some(125),
+            sky_battery_v: Some(15.9),
+            ground_battery_v: Some(7.8),
+            latency_ms: Some(37),
+            bitrate_mbps: Some(25.0),
+            distance_m: Some(2),
+            ..SrtData::default()
         }
     }
 
@@ -104,7 +121,7 @@ mod tests {
             ..SrtOptions::default()
         };
         let mut far = data();
-        far.distance_m = 1234;
+        far.distance_m = Some(1234);
         assert_eq!(
             srt_text(&far, &options),
             "Time:2:05  SBat:15.9V  GBat: 7.8V  Signal:4  Latency: 37ms  Bitrate:25.0Mbps  Distance:1.23km"
@@ -121,5 +138,44 @@ mod tests {
             ..SrtOptions::default()
         };
         assert_eq!(srt_text(&data(), &options), "");
+    }
+
+    fn diagnostic() -> SrtData {
+        SrtData::parse("CH:3 GSNR:22.0 SSNR:10.0 Gtemp:71 Stemp:53 Delay:37ms").unwrap()
+    }
+
+    #[test]
+    fn the_diagnostic_fields_are_drawn_when_enabled() {
+        let options = SrtOptions {
+            show_sky_temp: true,
+            show_ground_temp: true,
+            show_snr: true,
+            ..SrtOptions::default()
+        };
+        assert_eq!(
+            srt_text(&diagnostic(), &options),
+            "Latency: 37ms  VTX:53\u{b0}C  Goggles:71\u{b0}C  SNR:22.0/10.0dB"
+        );
+    }
+
+    #[test]
+    fn a_field_the_line_lacks_is_left_out_and_not_drawn_as_zero() {
+        // The default options ask for signal, bitrate and distance, which a diagnostic line does not hold.
+        assert_eq!(
+            srt_text(&diagnostic(), &SrtOptions::default()),
+            "Latency: 37ms"
+        );
+        // And the plain line has no temperature.
+        let options = SrtOptions {
+            show_sky_temp: true,
+            ..SrtOptions::default()
+        };
+        assert!(!srt_text(&data(), &options).contains("VTX"));
+    }
+
+    #[test]
+    fn the_srt_font_has_the_degree_sign() {
+        use ab_glyph::Font;
+        assert_ne!(crate::overlay::srt_font().glyph_id('\u{b0}').0, 0);
     }
 }

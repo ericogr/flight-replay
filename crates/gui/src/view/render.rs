@@ -5,7 +5,7 @@ use flight_replay_core::render::{Mode, Outcome};
 use iced::widget::{checkbox, column, progress_bar, row, text};
 use iced::{Element, Font};
 
-use super::widgets::{action, good, hint, page, problem, section};
+use super::widgets::{action, bullet, good, hint, page, problem, section};
 use crate::app::FlightReplay;
 use crate::message::Message;
 use crate::state::{Confirmation, QueueStatus, RenderState, Running};
@@ -278,7 +278,7 @@ fn running_view(running: &Running) -> Element<'_, Message> {
         clock_tenths(elapsed.as_secs_f64())
     )));
     for warning in &running.warnings {
-        items = items.push(hint(format!("• {warning}")));
+        items = items.push(bullet(warning));
     }
     items
         .push(action(
@@ -316,7 +316,7 @@ fn finished(outcome: &Outcome) -> Element<'_, Message> {
         )));
     }
     for warning in &outcome.warnings {
-        items = items.push(hint(format!("• {warning}")));
+        items = items.push(bullet(warning));
     }
     items
         .push(

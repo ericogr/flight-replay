@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
+use flight_replay_core::srt::SrtField;
 use iced::Element;
 use iced::widget::{checkbox, column};
 
@@ -16,30 +17,7 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         .on_toggle_maybe(reason.is_none().then_some(Message::DrawSrt));
     let s = &app.settings.srt;
 
-    let fields = column![
-        checkbox(s.show_time)
-            .label("Flight time")
-            .on_toggle(|v| Message::Srt(SrtEdit::Time(v))),
-        checkbox(s.show_sky_battery)
-            .label("Aircraft battery")
-            .on_toggle(|v| Message::Srt(SrtEdit::SkyBattery(v))),
-        checkbox(s.show_ground_battery)
-            .label("Goggles battery")
-            .on_toggle(|v| Message::Srt(SrtEdit::GroundBattery(v))),
-        checkbox(s.show_signal)
-            .label("Signal")
-            .on_toggle(|v| Message::Srt(SrtEdit::Signal(v))),
-        checkbox(s.show_latency)
-            .label("Latency")
-            .on_toggle(|v| Message::Srt(SrtEdit::Latency(v))),
-        checkbox(s.show_bitrate)
-            .label("Bitrate")
-            .on_toggle(|v| Message::Srt(SrtEdit::Bitrate(v))),
-        checkbox(s.show_distance)
-            .label("Distance")
-            .on_toggle(|v| Message::Srt(SrtEdit::Distance(v))),
-    ]
-    .spacing(6);
+    let fields = column(SrtField::ALL.map(|field| field_checkbox(app, field))).spacing(6);
 
     let layout = column![
         slider_row(
@@ -86,7 +64,37 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         ]
         .spacing(10),
     ));
-    items.push(section("Fields", fields));
+    items.push(section(
+        "Fields",
+        column![
+            hint(
+                "The goggles write two kinds of SRT line. The temperatures and the signal to noise ratio are only in \
+                 the newer, diagnostic one; the signal, bitrate, distance and batteries only in the other. A field \
+                 the file does not hold is left out."
+            ),
+            fields
+        ]
+        .spacing(8),
+    ));
     items.push(section("Position and size", layout));
     page(items).into()
+}
+
+/// The checkbox of one field. A field the `.srt` file does not hold is greyed out, unticked and says so, since drawing
+/// it would show nothing and a tick would look as if it were fixed on; the choice is kept in the settings, for the
+/// next file.
+fn field_checkbox(app: &FlightReplay, field: SrtField) -> Element<'_, Message> {
+    let present = app
+        .srt
+        .as_ref()
+        .is_none_or(|srt| srt.fields.contains(&field));
+    let label = if present {
+        field.label().to_owned()
+    } else {
+        format!("{} (not in this SRT file)", field.label())
+    };
+    checkbox(present && app.settings.srt.is_on(field))
+        .label(label)
+        .on_toggle_maybe(present.then_some(move |on| Message::Srt(SrtEdit::Field(field, on))))
+        .into()
 }

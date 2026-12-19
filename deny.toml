@@ -11,7 +11,6 @@ all-features = true
 # Each entry is reviewed when iced is updated. Remove an entry once its crate is no longer in the tree.
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained, transitive via wgpu/metal (iced 0.14) on macOS; no safe upgrade" },
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils: unmaintained, transitive via iced_futures/wasmtimer (iced 0.14); no safe upgrade" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser: unmaintained, transitive via iced_wgpu (iced 0.14); no safe upgrade" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: unmaintained, transitive via iced_winit -> mundy -> zbus (iced 0.14); no safe upgrade" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: unmaintained, transitive via iced_winit -> zbus (iced 0.14); no safe upgrade" },
@@ -30,13 +29,11 @@ allow = [
     "ISC",
     "Zlib",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
     "CC0-1.0",
     "0BSD",
     "MIT-0",
     "MPL-2.0",
     "LGPL-2.1-or-later",
-    "LGPL-3.0-or-later",
 ]
 confidence-threshold = 0.93
 

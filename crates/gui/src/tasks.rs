@@ -120,9 +120,11 @@ pub fn load_srt(generation: u64, files: Vec<(PathBuf, f64)>) -> Task<Message> {
                 opened.push((file, *start_s));
             }
             let parts: Vec<(&SrtFile, f64)> = opened.iter().map(|(f, s)| (f, *s)).collect();
+            let file = SrtFile::join(&parts);
             Ok(Arc::new(LoadedSrt {
                 paths: files.into_iter().map(|(path, _)| path).collect(),
-                file: Arc::new(SrtFile::join(&parts)),
+                fields: file.fields(),
+                file: Arc::new(file),
             }))
         }),
         move |result| Message::SrtLoaded(generation, result),

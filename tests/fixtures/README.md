@@ -8,6 +8,7 @@ recordings never go into the repository.
 | `clip-3s.mp4` | 3 seconds of video, from second 120 of the recording (a flight in progress). 1280x720, H.264, 60 fps, 180 frames, no sound. Stream copy: the video is not re-encoded. No OSD is burned into the picture |
 | `clip-3s.osd` | The OSD of the same 3 seconds: INAV, 53x20 grid, 22 frames, times counted from the start of the clip |
 | `clip-3s.srt` | The SRT data of the same 3 seconds: 21 cues |
+| `clip-3s-diagnostic.srt` | 21 cues (3 seconds) of an SRT in the diagnostic format of newer firmware, cut from another recording, with times counted from the start. It holds no position |
 
 ## What was changed
 

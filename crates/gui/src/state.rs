@@ -14,7 +14,7 @@ use flight_replay_core::footage::VideoPart;
 use flight_replay_core::osd::{JoinPart, OsdFile};
 use flight_replay_core::paths::file_name;
 use flight_replay_core::render::{Outcome, RenderPlan, Stage, Window};
-use flight_replay_core::srt::SrtFile;
+use flight_replay_core::srt::{SrtField, SrtFile};
 use flight_replay_core::synth::SignalSet;
 use flight_replay_core::telemetry::{Profile, Recording};
 use flight_replay_core::timeline::{ScaleMode, SyncOptions};
@@ -72,6 +72,8 @@ pub struct LoadedSrt {
     pub paths: Vec<PathBuf>,
     /// The subtitles of all the files, on the timeline of the whole video.
     pub file: Arc<SrtFile>,
+    /// The fields the subtitles hold: the others cannot be drawn.
+    pub fields: Vec<SrtField>,
 }
 
 /// Where an OSD font comes from.

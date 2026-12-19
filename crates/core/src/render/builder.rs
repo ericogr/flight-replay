@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(choice.name, "libx264");
         assert_eq!(choice.extra_args, ["-preset", "fast"]);
 
-        let mut none = settings.output.clone();
+        let mut none = settings.output;
         none.encoder.clear();
         assert_eq!(encoder_choice(&none, &encoders()), None);
     }

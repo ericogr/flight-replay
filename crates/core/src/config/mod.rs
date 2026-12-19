@@ -16,13 +16,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::osd::OsdOptions;
 use crate::overlay::DEFAULT_CHROMA_KEY;
-use crate::paths::parent_folder;
+use crate::paths::{parent_folder, project_dirs};
 use crate::srt::SrtOptions;
 use crate::synth::SoundSettings;
 
@@ -134,11 +133,6 @@ pub enum SettingsError {
         /// What is wrong with it.
         message: String,
     },
-}
-
-/// The folders of the application in the profile of the user.
-pub(crate) fn project_dirs() -> Option<ProjectDirs> {
-    ProjectDirs::from("io.github", "ericogr", "flight-replay")
 }
 
 /// The usual place of the settings file, in the configuration folder of the system.

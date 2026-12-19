@@ -158,10 +158,7 @@ fn save(
     cancel: &CancelToken,
 ) -> Result<(), InstallError> {
     if declared > MAX_MEMBER_BYTES {
-        return Err(InstallError::Unpack(format!(
-            "{} is larger than expected",
-            to.display()
-        )));
+        return Err(too_large(to));
     }
     let mut out = File::create(to)?;
     let mut buffer = vec![0u8; 1 << 20];
@@ -176,10 +173,7 @@ fn save(
         }
         total += read as u64;
         if total > MAX_MEMBER_BYTES {
-            return Err(InstallError::Unpack(format!(
-                "{} is larger than expected",
-                to.display()
-            )));
+            return Err(too_large(to));
         }
         out.write_all(&buffer[..read])?;
     }
@@ -189,6 +183,11 @@ fn save(
         make_executable(to)?;
     }
     Ok(())
+}
+
+/// The error for a file that holds more than a program of FFmpeg can.
+fn too_large(path: &Path) -> InstallError {
+    InstallError::Unpack(format!("{} is larger than expected", path.display()))
 }
 
 #[cfg(unix)]

@@ -67,6 +67,21 @@ fn the_srt_of_the_clip_has_data_on_every_cue() {
 }
 
 #[test]
+fn the_diagnostic_srt_of_newer_firmware_is_read() {
+    // The same kind of file as the one the goggles write with the newer firmware: no `Signal`, battery, bitrate or
+    // distance, but the latency, the signal to noise ratio and the temperatures.
+    let srt = SrtFile::open(&common::fixture("clip-3s-diagnostic.srt")).unwrap();
+    assert_eq!(srt.cues.len(), 21);
+    assert!(srt.has_data());
+    let data = srt.cue_at(1.0).and_then(|cue| cue.data.as_ref()).unwrap();
+    assert!(data.latency_ms.is_some_and(|ms| ms > 0));
+    assert!(data.ground_temp_c.is_some() && data.sky_temp_c.is_some());
+    assert!(data.ground_snr_db.is_some() && data.sky_snr_db.is_some());
+    assert!(data.signal.is_none() && data.distance_m.is_none() && data.bitrate_mbps.is_none());
+    assert!(srt.cues.iter().all(|cue| cue.data.is_some()));
+}
+
+#[test]
 fn the_osd_and_the_video_of_the_clip_line_up() {
     let Ok(tools) = Tools::locate(None) else {
         eprintln!("skipping: FFmpeg is not installed");

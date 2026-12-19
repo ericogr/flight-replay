@@ -65,7 +65,7 @@ impl Tools {
     /// wins over it.
     #[must_use]
     pub fn managed_dir() -> Option<PathBuf> {
-        crate::config::project_dirs().map(|dirs| dirs.data_local_dir().join("ffmpeg"))
+        crate::paths::project_dirs().map(|dirs| dirs.data_local_dir().join("ffmpeg"))
     }
 
     /// Whether this is the copy that Flight Replay installed itself (see [`Tools::managed_dir`]).

@@ -11,7 +11,9 @@ wizard for Linux, Windows and macOS.
 - **The OSD on the picture.** The glyphs of the `.osd` file are drawn with a font that comes with the program (INAV,
   Betaflight) or with the font file of your goggles, at any position, with elements you can mask by clicking them.
   Fonts of 2 and 4 colours, 256 and 512 glyphs.
-- **The SRT data on the picture.** Signal, latency, bitrate, distance, battery and time, where you want them.
+- **The SRT data on the picture.** Signal, latency, bitrate, distance, battery and time, where you want them. The
+  newer firmware writes a diagnostic SRT instead (latency, signal to noise ratio, temperatures of the VTX and of the
+  goggles); both kinds are read, and a field the file does not hold is left out.
 - **A motor sound.** The telemetry is read from the OSD screens (throttle, current, battery voltage, and the speed,
   roll and pitch when the OSD shows them), and drives a synthesized motor, propeller and wind sound. Every parameter
   can be changed, listened to, and saved as a preset. You choose a fixed wing or a drone, and then one of the

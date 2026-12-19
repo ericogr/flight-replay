@@ -11,7 +11,6 @@ use std::fmt;
 
 use super::osd_font::OsdFont;
 use super::sheet::{FontError, FontSheet};
-use crate::osd::Firmware;
 
 /// An OSD font that comes with the program.
 pub struct BundledFont {
@@ -56,10 +55,11 @@ impl BundledFont {
         BUNDLED_FONTS.iter().find(|font| font.id == id)
     }
 
-    /// The firmware whose glyphs the font draws.
+    /// The code of the firmware whose glyphs the font draws, as an `.osd` file names it. The OSD module reads it
+    /// (`Firmware::from_code`): the font module does not depend on it.
     #[must_use]
-    pub fn firmware(&self) -> Firmware {
-        Firmware::from_code(self.firmware_code)
+    pub fn firmware_code(&self) -> &'static [u8; 4] {
+        self.firmware_code
     }
 
     /// Reads the sheets.
@@ -98,6 +98,7 @@ impl Eq for BundledFont {}
 mod tests {
     use super::*;
     use crate::font::CharacterSize;
+    use crate::osd::Firmware;
 
     #[test]
     fn every_font_loads_with_a_sheet_for_720p_and_one_for_1080p() {
@@ -159,14 +160,9 @@ mod tests {
 
     #[test]
     fn each_font_names_its_firmware() {
-        assert_eq!(
-            BundledFont::find("inav-default").unwrap().firmware(),
-            Firmware::Inav
-        );
-        assert_eq!(
-            BundledFont::find("betaflight-material").unwrap().firmware(),
-            Firmware::Betaflight
-        );
+        let firmware = |id| Firmware::from_code(BundledFont::find(id).unwrap().firmware_code());
+        assert_eq!(firmware("inav-default"), Firmware::Inav);
+        assert_eq!(firmware("betaflight-material"), Firmware::Betaflight);
     }
 
     #[test]

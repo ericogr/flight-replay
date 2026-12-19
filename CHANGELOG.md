@@ -9,12 +9,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- The diagnostic SRT of newer Walksnail firmware (`CH:3 MCS:4 ... GSNR:22.0 SSNR:10.0 Gtemp:71 Stemp:53 Delay:37ms
+  ...`) is read: its latency can be drawn, and three new fields on the SRT step show the temperature of the VTX, the
+  temperature of the goggles and the signal to noise ratio (goggles / aircraft), off by default. The plain format still
+  reads as before, and a field the file does not hold is left out instead of drawn as zero.
+- The Input step says when an `.srt` has no line Flight Replay can read.
+- On the SRT step, a field the `.srt` file does not hold (the distance in a diagnostic file, a temperature in a plain
+  one) is greyed out with "(not in this SRT file)", unticked, instead of being tickable and showing nothing. The choice is kept
+  for the next file.
 - Closing the window while a render or an install of FFmpeg runs, stopping a render, and stopping an install now ask
   first, and say what is lost. The question covers the window until it is answered: Escape or a click beside it keeps
   working, Enter says yes. "Reset all settings…" asks in the same way.
 
+### Changed
+
+- The SRT fields are one type, `SrtField`, with its label and whether a line holds it, in place of ten messages and ten
+  checkboxes written one by one.
+- Internal cleanups from a review of the whole code, with no change for the user: `ffmpeg` no longer imports `config`
+  (the folders of the application are in `paths`) and `font` no longer imports `osd` (`BundledFont::firmware_code`
+  replaces `BundledFont::firmware`), which had left cycles between modules; the default sound columns and the default
+  probe columns use the keys of the telemetry catalog instead of copies of the strings; the SRT field `channel`, which
+  was read and never used, is gone, and so are ten INAV glyph constants no rule reads (their names stay); a warning
+  list in the views is drawn by one helper (`widgets::bullet`); the "larger than expected" error of the unpacking is
+  written once; `video_md5` of the integration tests is in `tests/common`; two links in the documentation that
+  `cargo doc` rejected are fixed; `deny.toml` no longer lists an advisory and two licenses that are not in the tree.
+
 ### Fixed
 
+- A video whose `.srt` is in the diagnostic format of newer firmware got no SRT data on the picture: every line was
+  dropped because it had no `Signal` field, and nothing said so.
 - Closing the window during a render or an install of FFmpeg closed it at once, which left the `.partial` video, the
   sound file or the folder of the download behind, and FFmpeg or curl running. Once the user confirms, the window now
   stops the work and closes when it has cleaned up (at most ten seconds later; closing it again then does not wait).

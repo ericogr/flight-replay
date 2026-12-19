@@ -43,6 +43,11 @@ pub fn hint<'a>(content: impl Into<String>) -> Element<'a, Message> {
     text(content.into()).size(13).style(text::secondary).into()
 }
 
+/// A line of secondary text with a bullet: one item of a list of warnings.
+pub fn bullet<'a>(content: impl std::fmt::Display) -> Element<'a, Message> {
+    hint(format!("• {content}"))
+}
+
 /// A line of text that reports a problem.
 pub fn problem<'a>(content: impl Into<String>) -> Element<'a, Message> {
     text(content.into())

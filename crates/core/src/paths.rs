@@ -42,6 +42,11 @@ pub fn has_room(free: u64, needed: u64) -> bool {
     free >= needed + needed / 20
 }
 
+/// The folders of the application in the profile of the user.
+pub(crate) fn project_dirs() -> Option<directories::ProjectDirs> {
+    directories::ProjectDirs::from("io.github", "ericogr", "flight-replay")
+}
+
 /// The home folder of the user.
 #[must_use]
 pub fn home_folder() -> Option<PathBuf> {

@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::SrtData;
+use super::{SrtData, SrtField};
 
 /// One subtitle of the SRT file: the time it applies to and the data it holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +103,26 @@ impl SrtFile {
         Self { cues }
     }
 
+    /// The fields that at least one cue holds, in the order of [`SrtField::ALL`]. A field that is not here is not in
+    /// the file, so drawing it would show nothing.
+    #[must_use]
+    pub fn fields(&self) -> Vec<SrtField> {
+        SrtField::ALL
+            .into_iter()
+            .filter(|field| {
+                self.cues
+                    .iter()
+                    .any(|cue| cue.data.as_ref().is_some_and(|data| data.has(*field)))
+            })
+            .collect()
+    }
+
+    /// Whether any cue holds data Flight Replay can read. A file with none draws nothing, whatever the options say.
+    #[must_use]
+    pub fn has_data(&self) -> bool {
+        self.cues.iter().any(|cue| cue.data.is_some())
+    }
+
     /// Length of the subtitles, in seconds: the end of the last cue.
     #[must_use]
     pub fn duration_s(&self) -> f64 {
@@ -164,7 +184,7 @@ mod tests {
         let file = SrtFile::parse(SAMPLE);
         assert_eq!(file.cues.len(), 3);
         assert!((file.cues[1].start_s - 0.15).abs() < 1e-9);
-        assert_eq!(file.cues[1].data.as_ref().unwrap().distance_m, 5);
+        assert_eq!(file.cues[1].data.as_ref().unwrap().distance_m, Some(5));
         assert!(file.cues[2].data.is_none());
         assert!((file.duration_s() - 1.15).abs() < 1e-9);
     }
@@ -195,10 +215,41 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .distance_m,
-            9
+            Some(9)
         );
         assert!((joined.cue_at(19.0).unwrap().start_s - 1.0).abs() < 1e-9);
         assert_eq!(SrtFile::join(&[]), SrtFile::default());
+    }
+
+    #[test]
+    fn the_fields_of_a_file_are_the_ones_some_cue_holds() {
+        let plain = SrtFile::parse(SAMPLE).fields();
+        assert!(plain.contains(&SrtField::Distance) && plain.contains(&SrtField::Signal));
+        assert!(!plain.contains(&SrtField::SkyTemp) && !plain.contains(&SrtField::Snr));
+
+        let diagnostic = "1\n00:00:00,000 --> 00:00:00,150\nGSNR:22.0 SSNR:10.0 Stemp:53 Delay:37ms\n\n\
+            2\n00:00:00,150 --> 00:00:00,300\nGtemp:71\n";
+        assert_eq!(
+            SrtFile::parse(diagnostic).fields(),
+            [
+                SrtField::Latency,
+                SrtField::SkyTemp,
+                SrtField::GroundTemp,
+                SrtField::Snr
+            ]
+        );
+        assert_eq!(SrtFile::default().fields(), []);
+    }
+
+    #[test]
+    fn a_file_has_data_when_one_cue_holds_some() {
+        assert!(SrtFile::parse(SAMPLE).has_data());
+        let diagnostic =
+            "1\n00:00:00,000 --> 00:00:00,150\nCH:3 MCS:4 Gtemp:71 Delay:37ms Frame:58\n";
+        assert!(SrtFile::parse(diagnostic).has_data());
+        let none = "1\n00:00:00,000 --> 00:00:00,150\nHello\n";
+        assert!(!SrtFile::parse(none).has_data());
+        assert!(!SrtFile::default().has_data());
     }
 
     #[test]

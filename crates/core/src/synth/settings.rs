@@ -10,6 +10,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::telemetry::catalog::{
+    KEY_AIR_SPEED_KMH, KEY_BATT_CELL_V, KEY_CURRENT_A, KEY_GFORCE, KEY_GPS_SPEED_KMH,
+    KEY_MOTOR_IDLE, KEY_PITCH_DEG, KEY_ROLL_DEG, KEY_THROTTLE_PCT,
+};
+
 /// What kind of aircraft the sound is for. It decides what belongs to the aircraft and not to the motor: whether the
 /// motor can stop in flight, how many motors there are, and the current that gives full volume. What each kind sets,
 /// and the sounds of each kind, are in the `presets` module (`AircraftKind::apply`, `AircraftKind::presets`).
@@ -121,15 +126,15 @@ pub struct ColumnSettings {
 impl Default for ColumnSettings {
     fn default() -> Self {
         Self {
-            throttle: "osd_throttle_pct".into(),
-            current: "osd_current_a".into(),
-            air_speed: "osd_air_speed_kmh".into(),
-            gps_speed: "osd_gps_speed_kmh".into(),
-            cell_voltage: "osd_batt_cell_v".into(),
-            gforce: "osd_gforce".into(),
-            roll: "osd_roll_deg".into(),
-            pitch: "osd_pitch_deg".into(),
-            motor_idle: "osd_motor_idle".into(),
+            throttle: KEY_THROTTLE_PCT.into(),
+            current: KEY_CURRENT_A.into(),
+            air_speed: KEY_AIR_SPEED_KMH.into(),
+            gps_speed: KEY_GPS_SPEED_KMH.into(),
+            cell_voltage: KEY_BATT_CELL_V.into(),
+            gforce: KEY_GFORCE.into(),
+            roll: KEY_ROLL_DEG.into(),
+            pitch: KEY_PITCH_DEG.into(),
+            motor_idle: KEY_MOTOR_IDLE.into(),
         }
     }
 }

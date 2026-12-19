@@ -11,6 +11,7 @@ use flight_replay_core::ffmpeg::{EncoderInfo, Tools};
 use flight_replay_core::font::BundledFont;
 use flight_replay_core::footage::VideoPart;
 use flight_replay_core::render::{Event, Outcome};
+use flight_replay_core::srt::SrtField;
 use flight_replay_core::synth::AircraftKind;
 use flight_replay_core::telemetry::Recording;
 use iced::Point;
@@ -36,13 +37,7 @@ pub enum OsdEdit {
 /// An edit of the SRT fields.
 #[derive(Debug, Clone, Copy)]
 pub enum SrtEdit {
-    Time(bool),
-    SkyBattery(bool),
-    GroundBattery(bool),
-    Signal(bool),
-    Latency(bool),
-    Bitrate(bool),
-    Distance(bool),
+    Field(SrtField, bool),
     PositionX(f32),
     PositionY(f32),
     Scale(f32),

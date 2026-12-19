@@ -5,7 +5,7 @@ use flight_replay_core::display::clock_tenths;
 use flight_replay_core::ffmpeg::VideoInfo;
 use flight_replay_core::font::{BUNDLED_FONTS, BundledFont, FontSheet};
 use flight_replay_core::footage::Footage;
-use flight_replay_core::osd::{Coverage, OsdFile};
+use flight_replay_core::osd::{Coverage, Firmware, OsdFile};
 use flight_replay_core::paths::file_name;
 use flight_replay_core::srt::SrtFile;
 use iced::widget::{Column, column, pick_list, row, text};
@@ -384,6 +384,11 @@ fn srt(app: &FlightReplay) -> Element<'_, Message> {
     }
     if let Some(srt) = &app.srt {
         items = items.push(hint(srt_summary(&srt.file)));
+        if !srt.file.has_data() {
+            items = items.push(problem(
+                "This SRT file has no line Flight Replay can read, so no SRT data will be drawn from it.",
+            ));
+        }
     }
     if let Some(warning) = missing_warning(app, FileKind::Srt) {
         items = items.push(warning);
@@ -438,12 +443,12 @@ fn font(app: &FlightReplay) -> Element<'_, Message> {
             items = items.push(hint(font_summary(font)));
             if let FontSource::Bundled(bundled) = &font.source {
                 items = items.push(hint(bundled.credit));
+                let font_firmware = Firmware::from_code(bundled.firmware_code());
                 if let Some(osd) = &app.osd
-                    && osd.file.firmware != bundled.firmware()
+                    && osd.file.firmware != font_firmware
                 {
                     items = items.push(problem(format!(
-                        "This font is for {}, and the .osd file is from {}: the symbols would not match.",
-                        bundled.firmware(),
+                        "This font is for {font_firmware}, and the .osd file is from {}: the symbols would not match.",
                         osd.file.firmware
                     )));
                 }
