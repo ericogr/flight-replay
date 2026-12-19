@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Added
 
 - The diagnostic SRT of newer Walksnail firmware (`CH:3 MCS:4 ... GSNR:22.0 SSNR:10.0 Gtemp:71 Stemp:53 Delay:37ms

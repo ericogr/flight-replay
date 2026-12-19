@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "flight-replay"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "flight-replay-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "directories",
@@ -4866,7 +4866,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "flate2",
