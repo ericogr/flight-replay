@@ -76,7 +76,7 @@ impl FlightReplay {
         } else if self.settings_screen.open {
             self.close_settings()
         } else {
-            self.panel = None;
+            self.data.open = false;
             Task::none()
         }
     }

@@ -11,20 +11,98 @@ use flight_replay_core::srt::SrtFile;
 use iced::widget::{Column, column, pick_list, row, text};
 use iced::{Alignment, Element};
 
-use super::widgets::{action, good, hint, labeled, page, path_text, problem, section};
+use super::widgets::{
+    action, answer, good, hint, labeled, page, path_text, problem, secondary, section,
+};
 use crate::app::FlightReplay;
-use crate::message::{Message, ReadingMessage};
+use crate::message::Message;
 use crate::state::{FileKind, FontSource, LoadedFont, LoadedOsd};
+use crate::wizard::OsdPlace;
 
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
-    page(vec![
-        hint("Drop the files on the window, or use the buttons. The .osd and .srt next to each video are found by themselves. When the goggles recorded a flight in several files, choose or drop all its videos together: they are joined into one video."),
-        section(if app.clips.len() > 1 { "Videos" } else { "Video" }, video(app)),
-        section("OSD recording (.osd)", osd(app)),
-        section("SRT data (.srt)", srt(app)),
-        section("OSD font", font(app)),
-    ])
-    .into()
+    let mut items = vec![
+        hint(
+            "Drop the files on the window, or use the buttons. The .osd and .srt next to each video are found by themselves. When the goggles recorded a flight in several files, choose or drop all its videos together: they are joined into one video.",
+        ),
+        section(
+            if app.clips.len() > 1 {
+                "Videos"
+            } else {
+                "Video"
+            },
+            video(app),
+        ),
+    ];
+    // With no .osd file, what else is worth asking for depends on where the OSD is, which only the user knows.
+    let place = if app.lacks_every_osd() {
+        items.push(section("Where is the OSD?", where_is_the_osd(app)));
+        app.preferences.missing_osd
+    } else {
+        Some(OsdPlace::File)
+    };
+    let draws_the_osd = place == Some(OsdPlace::File);
+    if draws_the_osd {
+        items.push(section("OSD recording (.osd)", osd(app)));
+    }
+    if draws_the_osd || app.context().srt {
+        items.push(section("SRT data (.srt)", srt(app)));
+    } else if place.is_some() {
+        items.push(
+            row![
+                hint("If you have an .srt file for this video, its data can be drawn too."),
+                secondary(
+                    "Add an .srt file…",
+                    free(app, FileKind::Srt).then_some(Message::Browse(FileKind::Srt))
+                ),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into(),
+        );
+    }
+    if draws_the_osd {
+        items.push(section("OSD font", font(app)));
+    }
+    page(items).into()
+}
+
+/// The question for a flight with no `.osd` file, and what the answer in use means.
+fn where_is_the_osd(app: &FlightReplay) -> Element<'_, Message> {
+    let in_use = app.preferences.missing_osd;
+    let answers = [
+        (OsdPlace::Picture, "Already in the picture"),
+        (OsdPlace::File, "In an .osd file"),
+        (OsdPlace::Nowhere, "There is no OSD"),
+    ]
+    .map(|(place, label)| answer(label, in_use == Some(place), Message::OsdIs(place)));
+    let meaning = match in_use {
+        None => {
+            "A Caddx Ascent records the OSD in the picture. A Walksnail Avatar writes it to an .osd file, which must be next to the video or chosen here."
+        }
+        Some(OsdPlace::Picture) => {
+            "It stays as it is in the video. On the next step the program reads its values, for the motor sound and the flight data."
+        }
+        Some(OsdPlace::File) => {
+            "Choose the file below. The program draws the OSD on the video, and the motor sound follows it."
+        }
+        Some(OsdPlace::Nowhere) => {
+            "Then the motor sound has nothing to follow, and only the data of an .srt file can be added."
+        }
+    };
+    let mut items = column![
+        text(if app.clips.len() > 1 {
+            "No .osd file was found next to these videos."
+        } else {
+            "No .osd file was found next to this video."
+        }),
+        row(answers).spacing(8),
+        hint(meaning),
+    ]
+    .spacing(8);
+    if app.telemetry_from_picture() {
+        items = items.push(good("The OSD was read from the picture."));
+    }
+    items.into()
 }
 
 /// Whether the buttons that open a dialog or start a read can be pressed: the file is being read, or a dialog is open,
@@ -171,10 +249,6 @@ fn missing_warning(app: &FlightReplay, kind: FileKind) -> Option<Element<'_, Mes
     if names.is_empty() {
         return None;
     }
-    // The OSD that is read from the picture is in the video already, and the sound follows what was read.
-    if kind == FileKind::Osd && app.telemetry_from_picture() {
-        return None;
-    }
     let what = left_out(app, kind)?;
     Some(problem(format!(
         "There is no {} for {}: {what} will be left out of the render. Choose the file here, or go on without it.",
@@ -253,10 +327,15 @@ fn osd(app: &FlightReplay) -> Element<'_, Message> {
             }
         }
         None if !several => {
+            // A file that is being read, or could not be, is named: it can be changed or taken out.
+            let chosen = app.clips.first().and_then(|clip| clip.osd.first());
             items = items.push(
                 row![
-                    text("None found next to the video."),
-                    buttons(app, FileKind::Osd, false)
+                    chosen.map_or_else(
+                        || text("None found next to the video.").into(),
+                        |path| path_text(path)
+                    ),
+                    buttons(app, FileKind::Osd, chosen.is_some())
                 ]
                 .spacing(12),
             );
@@ -265,20 +344,6 @@ fn osd(app: &FlightReplay) -> Element<'_, Message> {
     }
     if let Some(warning) = missing_warning(app, FileKind::Osd) {
         items = items.push(warning);
-    }
-    if app.can_read_picture() {
-        items = items.push(hint(
-            "A video with the OSD already in the picture, such as one of a Caddx Ascent, can be read from the picture for the motor sound and the flight data.",
-        ));
-        items = items.push(action(
-            "Read from the picture…",
-            app.tools()
-                .is_some()
-                .then_some(Message::Reading(ReadingMessage::Open)),
-        ));
-        if app.telemetry_from_picture() {
-            items = items.push(good("The telemetry was read from the picture."));
-        }
     }
     column![items, status(app, FileKind::Osd)].spacing(6).into()
 }

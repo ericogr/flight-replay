@@ -86,7 +86,7 @@ options the user chooses at the end.
 | D12 | Audio preview in the GUI | Yes, with `rodio`. Needs ALSA headers on Linux at build time. | default |
 | D13 | Installing FFmpeg from the program | **Yes, only when the user clicks a button on the settings screen.** The program downloads one fixed build for the system (Windows x86-64, macOS Apple Silicon, Linux x86-64), checks its SHA-256, unpacks `ffmpeg` and `ffprobe`, runs them once, and keeps them in its data folder. It never fetches anything by itself. The download is done by running `curl`, so the program has no network or TLS code and the proxy and the certificates of the system are used. The build is not redistributed by this project: the user gets it from the provider, who offers the source. It is the last place searched, so an FFmpeg of the user always wins. Chosen in P10. The builds and how they were checked are in `crates/core/src/ffmpeg/install/builds.rs` | decided in P10 |
 | D14 | A flight in several video files | **One run, one pass, no temporary video.** The videos of a flight (the goggles split a long recording into files, each with its own `.osd` and `.srt`) are put on one timeline (`Footage`), each starting on the frame where the one before it ends. With the OSD or the SRT data drawn, the render decodes each video in turn and writes every frame to the same encoder; with only the sound, the videos are copied one after the other with the `concat` demuxer of FFmpeg. Two other ways were left out: joining the videos with FFmpeg first (a temporary file as large as the flight, and the OSD placed by the length of its own recording, so the error adds up at every join) and rendering each video and joining the outputs (the sound starts over at each join, which can be heard). The sound is one engine over the recordings joined, so it is continuous. Each video is timed against its own recording (one scale for each). What is drawn or made needs the file of every video; a flight that lacks one for something the user asked for leaves that thing out, with the videos named, and says so on the Input step. The videos need the same picture size; to be copied they also need the same codec and rate. The folder queue does not group files by itself: `discover` tries only the plain names on purpose, and two names in a row do not mean one flight | decided in P8 (revision 21) |
-| D15 | Telemetry of a video with the OSD in the picture | **Read from the picture, with what the user teaches.** The user marks the values and types them; the program learns the characters and keeps them. The font of the Ascent is not the INAV font of the program, so elements are not recognised by themselves, and no font of a maker is shipped. The `.osd` is used whenever there is one. Spec: `docs/spec-burned-in-osd.md`. | decided |
+| D15 | Telemetry of a video with the OSD in the picture | **Read from the picture, with what the user teaches.** The user marks the values and types them; the program learns the characters and keeps them. The font of the Ascent is not the INAV font of the program, so elements are not recognised by themselves, and no font of a maker is shipped. The `.osd` is used whenever there is one. Without one the user says where the OSD is, and the wizard shows only the steps that apply. Spec: `docs/spec-burned-in-osd.md`. | decided |
 
 ## 4. Licensing and reuse
 
@@ -677,6 +677,7 @@ phase that is not started yet are not blocked by anything else unless the text s
 
 - [x] Statistics of a flight and CSV export, with a screen for them (unit and GUI tests)
 - [x] Marking, teaching and reading a video with the OSD in the picture, with layouts, coverage, progress, cache and the sound (unit and GUI tests; tried on three Ascent recordings of one pilot)
+- [x] The wizard shows only the steps a video needs: the user says where the OSD is when there is no `.osd` file, and reading it is a step (unit and GUI tests; both flows walked headless with real recordings)
 - [ ] Elements recognised without the user marking them
 - [ ] Recordings of other people: other layouts, resolutions and fonts
 
@@ -1061,3 +1062,12 @@ These do not block P0. The defaults are used unless the owner changes them.
   messages; the sound step spoke only of the `.osd` file. Moved to the core what a column looks like and where a
   selection is. Checked: `make check`, the GUI pictures, three recordings read again with the same result. Not read
   line by line: the INAV rule tables, the synthesizer's engine, `xtask`, the install of FFmpeg, most of the tests.
+- 2026-12-24: the wizard follows where the OSD is. For a video with no `.osd` the Input step asks, and a video with the
+  OSD in the picture gets "Read the OSD" in place of the OSD and SRT steps. Fixed next to it: an `.osd` that could not be
+  read could not be taken out. Checked: `make check`, the GUI pictures, and both flows from the video to the finished
+  file, driven by the test harness, with 20 s of an Ascent recording (marks of an earlier flight) and a Walksnail
+  recording of 16 s with its `.osd` and `.srt`. Not checked: the real window by hand, Windows and macOS.
+- 2026-12-24: the main button of a step is where Next is. The Input step waits for where the OSD is; "Read the OSD"
+  reads the video from that button and goes on by itself, or is skipped; the render and the queue start, show their
+  progress and are stopped from there. Checked: `make check` and the GUI pictures. Not checked: real recordings again,
+  the real window by hand, Windows and macOS.

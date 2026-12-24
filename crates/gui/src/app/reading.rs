@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
-//! Reading the telemetry from the picture: the screen where the user says what is on it, and the reading of the whole
+//! Reading the telemetry from the picture: the step where the user says what is on it, and the reading of the whole
 //! video.
 
 use std::path::PathBuf;
@@ -11,10 +11,11 @@ use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::screen::{Field, Grid, PixelRect, Reading, Setup, cache_file};
 use iced::Task;
 
-use super::{FlightReplay, Panel};
+use super::FlightReplay;
 use crate::message::{Message, ReadingMessage};
-use crate::reading::{PictureReport, ReadingRun, Shot};
+use crate::reading::{PictureReport, ReadingRun, Shot, sound_values};
 use crate::tasks;
+use crate::wizard::{OsdPlace, OsdReading, Step};
 
 /// How far along the video the first frame shown is: in the middle of the flight, where the layout of the flight is,
 /// rather than at its start, where it may still be another.
@@ -33,19 +34,45 @@ impl FlightReplay {
         )
     }
 
-    /// Whether the picture can be read: there is a video, and no `.osd` file that says it all.
-    pub fn can_read_picture(&self) -> bool {
-        self.footage.is_some() && self.osd.is_none() && !self.busy.osd
-    }
-
     /// Whether the telemetry in use was read from the picture.
     pub fn telemetry_from_picture(&self) -> bool {
         self.osd.is_none() && self.picture.is_some() && self.telemetry.is_some()
     }
 
+    /// How far reading the OSD from the picture has come.
+    pub(super) fn osd_reading(&self) -> OsdReading {
+        if self.reading.run.is_some() {
+            return OsdReading::Running;
+        }
+        if self.telemetry_from_picture() && !self.reading.changed {
+            return if self.signals().is_some() {
+                OsdReading::Done
+            } else {
+                OsdReading::NoThrottle
+            };
+        }
+        let marked = self.reading.setup.as_ref().is_some_and(|setup| {
+            sound_values(&self.settings.sound.columns, setup)
+                .iter()
+                .all(|value| value.marked || !value.needed)
+        });
+        if marked {
+            OsdReading::Marked
+        } else {
+            OsdReading::Unmarked
+        }
+    }
+
     pub(super) fn reading_message(&mut self, message: ReadingMessage) -> Task<Message> {
         match message {
-            ReadingMessage::Open => return self.open_reading(),
+            ReadingMessage::Open => {
+                if !self.lacks_every_osd() {
+                    return Task::none();
+                }
+                self.data.open = false;
+                self.preferences.missing_osd = Some(OsdPlace::Picture);
+                return self.go_to(Some(Step::Reading));
+            }
             ReadingMessage::Time(time) => self.reading.time_s = time,
             ReadingMessage::TimeReleased => return self.load_shot(),
             ReadingMessage::Shot(number, result) => self.shot_ready(number, result),
@@ -71,9 +98,13 @@ impl FlightReplay {
                 self.edit_setup(Setup::remove_segment);
             }
             ReadingMessage::Forget => self.forget_setup(),
-            ReadingMessage::Rate(rate) => self.reading.options.rate = f64::from(rate),
+            ReadingMessage::Rate(rate) => {
+                self.reading.options.rate = f64::from(rate);
+                self.reading.changed = true;
+            }
             ReadingMessage::Start => return self.start_reading(),
             ReadingMessage::Cancel => self.cancel_reading(),
+            ReadingMessage::Skip => return self.skip_reading(),
             ReadingMessage::Progress(number, share) => {
                 if let Some(run) = &mut self.reading.run
                     && number == self.reading.run_number
@@ -86,10 +117,19 @@ impl FlightReplay {
         Task::none()
     }
 
-    fn open_reading(&mut self) -> Task<Message> {
-        if !self.can_read_picture() {
-            return Task::none();
+    /// The videos changed. If the user is on the step that reads the picture, and the flight still has it, the step
+    /// starts again with the picture of the new ones.
+    pub(super) fn reopen_reading(&mut self) -> Task<Message> {
+        if self.step == Step::Reading && self.osd_place() == OsdPlace::Picture {
+            self.open_reading()
+        } else {
+            Task::none()
         }
+    }
+
+    /// The user arrives at the step: what was marked before for a video of this size is taken up again, and a frame is
+    /// asked for.
+    pub(super) fn open_reading(&mut self) -> Task<Message> {
         let Some(footage) = &self.footage else {
             return Task::none();
         };
@@ -112,12 +152,12 @@ impl FlightReplay {
             };
         }
         if self.reading.shot.is_none() {
+            // The first time with this video: what is marked already comes from another one.
             self.reading.time_s = start;
+            self.reading.kept = self.reading.setup.as_ref().is_some_and(Setup::has_fields);
         }
-        self.panel = Some(Panel::Reading);
-        self.reading.error = load_error;
-        let stopped = self.stop_play();
-        Task::batch([stopped, self.load_shot()])
+        self.reading.failure = load_error;
+        self.load_shot()
     }
 
     /// Asks for the frame at the time of the slider.
@@ -149,7 +189,7 @@ impl FlightReplay {
                 }
                 self.reading.shot = Some(shot);
             }
-            Err(error) => self.reading.error = Some(error),
+            Err(error) => self.reading.failure = Some(error),
         }
     }
 
@@ -233,6 +273,9 @@ impl FlightReplay {
     }
 
     fn save_setup(&mut self) {
+        // The user has worked on it: it is no longer only what another video left.
+        self.reading.kept = false;
+        self.reading.changed = true;
         let Some(setup) = &self.reading.setup else {
             return;
         };
@@ -278,7 +321,11 @@ impl FlightReplay {
             share: 0.0,
             cancel: cancel.clone(),
         });
-        self.reading.error = None;
+        self.reading.failure = None;
+        self.reading.changed = false;
+        self.reading.skipped = false;
+        // What is selected from now on is work that the end of the reading must not take from under the user.
+        self.reading.selection = None;
         tasks::read_picture(
             self.reading.run_number,
             tools,
@@ -290,20 +337,36 @@ impl FlightReplay {
         )
     }
 
-    /// Forgets what was read from the picture, and what is being read: it belongs to the videos that were there,
-    /// and an `.osd` file says it better.
-    pub(super) fn forget_picture(&mut self) {
+    /// Goes on without the sound. What was read with other marks would still give one, so it goes; a reading that has no
+    /// throttle gives none, and stays for the flight data.
+    fn skip_reading(&mut self) -> Task<Message> {
+        if self.signals().is_some() {
+            self.drop_reading();
+        }
+        self.reading.skipped = true;
+        self.go_to(self.context().next(self.step))
+    }
+
+    /// Drops the telemetry that was read from the picture.
+    fn drop_reading(&mut self) {
         if self.telemetry_from_picture() {
             self.telemetry = None;
         }
         self.picture = None;
         self.data.summary = None;
+    }
+
+    /// Forgets what was read from the picture, and what is being read: it belongs to the videos that were there,
+    /// and an `.osd` file says it better.
+    pub(super) fn forget_picture(&mut self) {
+        self.drop_reading();
         self.cancel_reading();
+        self.reading.skipped = false;
         self.reading.run = None;
         self.reading.shot = None;
         self.reading.selection = None;
         self.reading.frame_load += 1;
-        self.panel = None;
+        self.data.open = false;
     }
 
     pub(super) fn cancel_reading(&mut self) {
@@ -324,11 +387,21 @@ impl FlightReplay {
                     lost: reading.lost,
                 });
                 self.use_recording(Arc::new(reading.recording));
-                if self.panel == Some(Panel::Reading) {
+                if self.data.open {
+                    // The statistics on the screen are those of the reading before.
                     self.open_data();
+                } else if self.step == Step::Reading
+                    && self.osd_reading() == OsdReading::Done
+                    && self.reading.selection.is_none()
+                    && !self.closing
+                {
+                    return self.go_to(self.context().next(self.step));
                 }
             }
-            Err(error) => self.reading.error = Some(error),
+            Err(error) => {
+                self.reading.failure = Some(error);
+                self.reading.changed = true;
+            }
         }
         self.close_if_closing()
     }

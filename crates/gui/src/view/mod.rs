@@ -22,7 +22,7 @@ pub mod widgets;
 use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{Element, Length};
 
-use crate::app::{FlightReplay, Panel};
+use crate::app::FlightReplay;
 use crate::message::{DataMessage, Message};
 use crate::wizard::{self, Context, Step};
 
@@ -47,16 +47,14 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
 
     let body: Element<'_, Message> = if app.settings_screen.open {
         settings::view(app)
-    } else if let Some(panel) = app.panel {
-        match panel {
-            Panel::Data => data::view(app),
-            Panel::Reading => reading::view(app),
-        }
+    } else if app.data.open {
+        data::view(app)
     } else {
         match app.step {
             Step::Welcome => welcome::view(app),
             Step::Input => input::view(app),
             Step::Overlay => overlay::view(app),
+            Step::Reading => reading::view(app),
             Step::Srt => srt::view(app),
             Step::Sound => sound::view(app),
             Step::Output => output::view(app),
@@ -100,7 +98,7 @@ fn title_bar(app: &FlightReplay) -> Element<'_, Message> {
             (app.telemetry.is_some() && !app.settings_screen.open && !app.is_rendering())
                 .then_some(Message::Data(DataMessage::Open)),
         )
-        .style(if app.panel == Some(Panel::Data) {
+        .style(if app.data.open {
             button::primary
         } else {
             button::secondary
@@ -118,13 +116,13 @@ fn title_bar(app: &FlightReplay) -> Element<'_, Message> {
 
 fn step_bar<'a>(app: &'a FlightReplay, ctx: &Context) -> Element<'a, Message> {
     let mut bar = row![].spacing(6);
-    for step in Step::ALL {
+    for (index, step) in ctx.steps().into_iter().enumerate() {
         // The steps wait while the settings are open: the way back is the Close button.
         let reachable = !app.settings_screen.open
-            && app.panel.is_none()
+            && !app.data.open
             && !app.is_rendering()
             && wizard::can_go_to(app.step, step, ctx);
-        let label = text(format!("{}  {}", step.number(), step.title())).size(14);
+        let label = text(format!("{}  {}", index + 1, step.title())).size(14);
         bar = bar.push(
             button(label)
                 .on_press_maybe(reachable.then_some(Message::GoTo(step)))
@@ -146,35 +144,42 @@ fn footer<'a>(app: &'a FlightReplay, ctx: &Context) -> Element<'a, Message> {
         ]
         .into();
     }
-    if app.panel.is_some() {
+    if app.data.open {
         return row![
             space::horizontal(),
-            button(text("Close")).on_press(Message::ClosePanel)
+            button(text("Close")).on_press(Message::Data(DataMessage::Close))
         ]
         .into();
     }
-    let problems = wizard::problems(app.step, ctx);
     let busy = app.is_rendering();
     let back = button(text("Back"))
-        .on_press_maybe((app.step.previous().is_some() && !busy).then_some(Message::Back));
-    let next: Element<'_, Message> = if app.step.next().is_some() {
-        button(text("Next"))
-            .on_press_maybe((problems.is_empty() && !busy).then_some(Message::Next))
-            .into()
-    } else if app.work_is_done() {
-        // Where Next would be, once there is nothing left to do.
-        button(text("Close"))
-            .on_press(Message::CloseRequested)
-            .into()
-    } else {
-        space::horizontal().width(Length::Shrink).into()
+        .on_press_maybe((ctx.previous(app.step).is_some() && !busy).then_some(Message::Back));
+    // Where the user has clicked Next so far is where the main button of a step with work to do goes. These steps say
+    // what stops them themselves, so that a long reason does not push the progress and its Cancel out of the window.
+    let way_on = match app.step {
+        Step::Reading => reading::way_on(app, ctx),
+        Step::Render => render::way_on(app),
+        _ => next(app, ctx),
     };
-    let mut what = column![].spacing(2);
-    for problem in problems.iter().take(2) {
-        what = what.push(widgets::hint(problem.clone()));
-    }
-    row![back, space::horizontal(), what, next]
+    row![back, space::horizontal(), way_on]
         .spacing(12)
         .align_y(iced::Alignment::Center)
         .into()
+}
+
+/// Next, with what stops the user from going on.
+fn next<'a>(app: &FlightReplay, ctx: &Context) -> Element<'a, Message> {
+    let problems = wizard::problems(app.step, ctx);
+    let ready = problems.is_empty() && !app.is_rendering();
+    let mut what = column![].spacing(2);
+    for problem in problems.into_iter().take(2) {
+        what = what.push(widgets::hint(problem));
+    }
+    row![
+        what,
+        widgets::action("Next", ready.then_some(Message::Next))
+    ]
+    .spacing(12)
+    .align_y(iced::Alignment::Center)
+    .into()
 }

@@ -32,8 +32,9 @@ The `.srt` is independent: without it the SRT layer is left out, as today.
 
 ## 4. User flow (video without `.osd`)
 
-1. **Input.** The user loads the video. The program says there is no `.osd` and offers to read the data from the
-   picture. The user can decline; the video is then handled as today.
+1. **Input.** The user loads the video. The program says there is no `.osd` and asks where the OSD is: in the picture,
+   in a file, or nowhere. The steps of the wizard follow the answer, which is kept for the next such video. It is asked
+   and not detected: a wrong guess would confuse the users who do have an `.osd`.
 2. **Reference frame.** The user moves along the video and chooses a frame where the OSD shows the layout used in
    flight. The program suggests one, taken from the middle of the flight rather than from its start.
 3. **Identification screen (new).** The chosen frame with a box around each element found, labelled with what it is

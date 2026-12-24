@@ -56,18 +56,14 @@ pub fn preview_block(app: &FlightReplay, masks: bool) -> Element<'_, Message> {
     };
 
     // The preview shows all the layers, as the render will draw them. The user can ask for only the layer of the step.
-    let other_layers = checkbox(app.preferences.show_other_layers)
-        .label(format!(
-            "Also show the {} in the preview",
-            app.step.other_layers_name()
-        ))
-        .on_toggle(Message::ShowOtherLayers);
-    let mut items = column![
-        container(picture).center_x(Length::Fill),
-        time,
-        other_layers
-    ]
-    .spacing(8);
+    let mut items = column![container(picture).center_x(Length::Fill), time].spacing(8);
+    if let Some(name) = app.context().other_layers_name(app.step) {
+        items = items.push(
+            checkbox(app.preferences.show_other_layers)
+                .label(format!("Also show the {name} in the preview"))
+                .on_toggle(Message::ShowOtherLayers),
+        );
+    }
     // The picture is a preview. Saying so keeps it from being taken for what the render will give.
     let (width, height) = shown_size(info.width, info.height);
     if width != info.width {

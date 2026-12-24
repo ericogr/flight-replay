@@ -6,7 +6,52 @@
 //! This is plain Rust with no user interface in it, so the rules can be tested. The views only show what these
 //! functions say.
 
-/// A step of the wizard.
+use serde::{Deserialize, Serialize};
+
+/// Where the OSD of a flight is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OsdPlace {
+    /// In an `.osd` file, which the program draws.
+    #[default]
+    File,
+    /// In the picture already, as a Caddx Ascent records it.
+    Picture,
+    /// The video has none.
+    Nowhere,
+}
+
+/// How far the reading of an OSD that is in the picture has come.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OsdReading {
+    /// The throttle, which the sound cannot do without, is not marked.
+    #[default]
+    Unmarked,
+    /// It is marked, and the video has not been read with the marks as they are now.
+    Marked,
+    /// The video is being read.
+    Running,
+    /// The video was read, and the throttle was not found in it.
+    NoThrottle,
+    /// The video was read, and the sound can follow it.
+    Done,
+}
+
+impl OsdReading {
+    /// What is left to do before the sound has something to follow, if anything is.
+    #[must_use]
+    pub fn left_to_do(self) -> Option<&'static str> {
+        match self {
+            Self::Unmarked => Some("Mark the throttle."),
+            Self::Marked => Some("Read the video."),
+            Self::Running => Some("The video is being read."),
+            Self::NoThrottle => Some("The throttle was not found. Mark it again."),
+            Self::Done => None,
+        }
+    }
+}
+
+/// A step of the wizard. Which of them a flight goes through is in [`Context::steps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Step {
     /// The environment: FFmpeg, encoders and the colour scheme.
@@ -15,6 +60,8 @@ pub enum Step {
     Input,
     /// The OSD drawn on the picture.
     Overlay,
+    /// Reading the values of an OSD that is in the picture already.
+    Reading,
     /// The SRT data drawn on the picture.
     Srt,
     /// The synthetic motor sound.
@@ -27,10 +74,11 @@ pub enum Step {
 
 impl Step {
     /// Every step, in order.
-    pub const ALL: [Step; 7] = [
+    pub const ALL: [Step; 8] = [
         Step::Welcome,
         Step::Input,
         Step::Overlay,
+        Step::Reading,
         Step::Srt,
         Step::Sound,
         Step::Output,
@@ -44,35 +92,12 @@ impl Step {
             Self::Welcome => "Welcome",
             Self::Input => "Input",
             Self::Overlay => "OSD",
+            Self::Reading => "Read the OSD",
             Self::Srt => "SRT data",
             Self::Sound => "Motor sound",
             Self::Output => "Output",
             Self::Render => "Render",
         }
-    }
-
-    /// The position of the step, from 1.
-    #[must_use]
-    pub fn number(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|&s| s == self)
-            .map_or(1, |i| i + 1)
-    }
-
-    /// The step after this one.
-    #[must_use]
-    pub fn next(self) -> Option<Step> {
-        Self::ALL.get(self.number()).copied()
-    }
-
-    /// The step before this one.
-    #[must_use]
-    pub fn previous(self) -> Option<Step> {
-        self.number()
-            .checked_sub(2)
-            .and_then(|i| Self::ALL.get(i))
-            .copied()
     }
 
     /// Whether the step shows the preview picture.
@@ -91,16 +116,6 @@ impl Step {
             osd: show_other_layers || self == Self::Overlay,
             srt: show_other_layers || self == Self::Srt,
             grid: self == Self::Overlay,
-        }
-    }
-
-    /// What the "also show" option of the preview adds in this step, as the option names it.
-    #[must_use]
-    pub fn other_layers_name(self) -> &'static str {
-        match self {
-            Self::Overlay => "SRT data",
-            Self::Srt => "OSD",
-            _ => "SRT and OSD data",
         }
     }
 }
@@ -128,6 +143,16 @@ pub struct PreviewLayers {
     reason = "a plain list of yes-or-no facts about the application"
 )]
 pub struct Context {
+    /// Where the OSD is.
+    pub osd: OsdPlace,
+    /// No video has an `.osd` file, and the user has not said where the OSD is: the steps are not known yet.
+    pub osd_unknown: bool,
+    /// How far reading the OSD from the picture has come, when it is there.
+    pub reading: OsdReading,
+    /// The user chose to go on without reading it, and so without the sound.
+    pub reading_skipped: bool,
+    /// Some video has an `.srt` file.
+    pub srt: bool,
     /// FFmpeg and ffprobe were found.
     pub tools_found: bool,
     /// A video is open.
@@ -150,6 +175,50 @@ impl Context {
     pub fn draws(&self) -> bool {
         self.draw_osd || self.draw_srt
     }
+
+    /// The steps of this flight, in order: only the ones where there is something to do. A flight whose OSD is in an
+    /// `.osd` file, or should be, has the step that draws it, and the step of the SRT data even without the file, to
+    /// say what is missing. With the OSD in the picture there is nothing to draw, and it is read instead. A video with
+    /// no OSD has nothing for the sound to follow. These two have no `.srt` as a rule, so its step comes with the file.
+    #[must_use]
+    pub fn steps(&self) -> Vec<Step> {
+        Step::ALL
+            .into_iter()
+            .filter(|step| match step {
+                Step::Overlay => self.osd == OsdPlace::File,
+                Step::Reading => self.osd == OsdPlace::Picture,
+                Step::Srt => self.osd == OsdPlace::File || self.srt,
+                Step::Sound => self.osd != OsdPlace::Nowhere,
+                Step::Welcome | Step::Input | Step::Output | Step::Render => true,
+            })
+            .collect()
+    }
+
+    /// The step after this one.
+    #[must_use]
+    pub fn next(&self, step: Step) -> Option<Step> {
+        self.steps().into_iter().find(|&other| other > step)
+    }
+
+    /// The step before this one.
+    #[must_use]
+    pub fn previous(&self, step: Step) -> Option<Step> {
+        self.steps().into_iter().rev().find(|&other| other < step)
+    }
+
+    /// What the "also show" option of the preview adds in this step, as the option names it. `None` when this flight
+    /// has no other layer to show.
+    #[must_use]
+    pub fn other_layers_name(&self, step: Step) -> Option<&'static str> {
+        let steps = self.steps();
+        let other = |layer| layer != step && steps.contains(&layer);
+        match (other(Step::Overlay), other(Step::Srt)) {
+            (true, true) => Some("SRT and OSD data"),
+            (true, false) => Some("OSD"),
+            (false, true) => Some("SRT data"),
+            (false, false) => None,
+        }
+    }
 }
 
 /// What stops the user from leaving `step`. An empty list means the step is complete.
@@ -169,9 +238,18 @@ pub fn problems(step: Step, ctx: &Context) -> Vec<String> {
             if !ctx.video {
                 problems.push("Open a video.".to_owned());
             }
+            if ctx.osd_unknown {
+                problems.push("Say where the OSD is.".to_owned());
+            }
         }
         // These steps only choose how to add what the files allow: they never hold the user back.
         Step::Overlay | Step::Srt | Step::Sound => {}
+        // Easy to forget, and without it there is no sound: going on without it is a choice of its own.
+        Step::Reading => {
+            if !ctx.reading_skipped {
+                problems.extend(ctx.reading.left_to_do().map(str::to_owned));
+            }
+        }
         Step::Output => {
             if !ctx.output_path {
                 problems.push("Choose where to save the video.".to_owned());
@@ -183,8 +261,12 @@ pub fn problems(step: Step, ctx: &Context) -> Vec<String> {
         Step::Render => {
             if !ctx.draws() && !ctx.make_sound {
                 problems.push(
-                    "There is nothing to add: turn on the OSD, the SRT data or the sound, and give it the files it needs."
-                        .to_owned(),
+                    match ctx.osd {
+                        OsdPlace::File => "There is nothing to add: turn on the OSD, the SRT data or the sound, and give it the files it needs.",
+                        OsdPlace::Picture => "There is nothing to add: read the OSD from the picture, and turn on the motor sound.",
+                        OsdPlace::Nowhere => "There is nothing to add: a video with no OSD can only get the SRT data, from an .srt file.",
+                    }
+                    .to_owned(),
                 );
             }
         }
@@ -193,16 +275,18 @@ pub fn problems(step: Step, ctx: &Context) -> Vec<String> {
 }
 
 /// Whether the user can go to `target` from the step they are on: backwards always, and forwards only when every
-/// step before the target is complete.
+/// step before the target is complete. A step that this flight does not have cannot be gone to.
 #[must_use]
 pub fn can_go_to(from: Step, target: Step, ctx: &Context) -> bool {
-    if target <= from {
-        return true;
+    let steps = ctx.steps();
+    if !steps.contains(&target) {
+        return false;
     }
-    Step::ALL
-        .iter()
-        .take_while(|&&step| step < target)
-        .all(|&step| problems(step, ctx).is_empty())
+    target <= from
+        || steps
+            .iter()
+            .take_while(|&&step| step < target)
+            .all(|&step| problems(step, ctx).is_empty())
 }
 
 #[cfg(test)]
@@ -211,6 +295,11 @@ mod tests {
 
     fn ready() -> Context {
         Context {
+            osd: OsdPlace::File,
+            osd_unknown: false,
+            reading: OsdReading::Done,
+            reading_skipped: false,
+            srt: true,
             tools_found: true,
             video: true,
             draw_osd: true,
@@ -223,12 +312,86 @@ mod tests {
 
     #[test]
     fn steps_are_in_order_and_know_their_neighbours() {
-        assert_eq!(Step::Welcome.previous(), None);
-        assert_eq!(Step::Welcome.next(), Some(Step::Input));
-        assert_eq!(Step::Sound.number(), 5);
-        assert_eq!(Step::Render.next(), None);
-        assert_eq!(Step::Render.previous(), Some(Step::Output));
-        assert_eq!(Step::ALL.len(), 7);
+        let ctx = ready();
+        assert_eq!(ctx.previous(Step::Welcome), None);
+        assert_eq!(ctx.next(Step::Welcome), Some(Step::Input));
+        assert_eq!(ctx.next(Step::Overlay), Some(Step::Srt));
+        assert_eq!(ctx.next(Step::Render), None);
+        assert_eq!(ctx.previous(Step::Render), Some(Step::Output));
+    }
+
+    #[test]
+    fn a_flight_has_only_the_steps_where_there_is_something_to_do() {
+        let middle = |osd, srt| {
+            let ctx = Context {
+                osd,
+                srt,
+                ..ready()
+            };
+            let steps = ctx.steps();
+            assert_eq!(steps[..2], [Step::Welcome, Step::Input]);
+            assert_eq!(steps[steps.len() - 2..], [Step::Output, Step::Render]);
+            steps[2..steps.len() - 2].to_vec()
+        };
+        let with_a_file = [Step::Overlay, Step::Srt, Step::Sound];
+        assert_eq!(middle(OsdPlace::File, true), with_a_file);
+        assert_eq!(
+            middle(OsdPlace::File, false),
+            with_a_file,
+            "the step says that the .srt is missing"
+        );
+        assert_eq!(
+            middle(OsdPlace::Picture, false),
+            [Step::Reading, Step::Sound]
+        );
+        assert_eq!(
+            middle(OsdPlace::Picture, true),
+            [Step::Reading, Step::Srt, Step::Sound]
+        );
+        assert_eq!(middle(OsdPlace::Nowhere, true), [Step::Srt]);
+        assert_eq!(middle(OsdPlace::Nowhere, false), Vec::<Step>::new());
+    }
+
+    #[test]
+    fn the_user_says_where_the_osd_is_before_going_on() {
+        let mut ctx = ready();
+        ctx.osd_unknown = true;
+        assert_eq!(problems(Step::Input, &ctx), ["Say where the OSD is."]);
+        assert!(!can_go_to(Step::Input, Step::Overlay, &ctx));
+        assert!(can_go_to(Step::Input, Step::Welcome, &ctx));
+    }
+
+    #[test]
+    fn the_osd_in_the_picture_is_read_or_skipped_before_going_on() {
+        let mut ctx = ready();
+        ctx.osd = OsdPlace::Picture;
+        assert!(can_go_to(Step::Reading, Step::Sound, &ctx));
+        for reading in [
+            OsdReading::Unmarked,
+            OsdReading::Marked,
+            OsdReading::Running,
+            OsdReading::NoThrottle,
+        ] {
+            ctx.reading = reading;
+            ctx.reading_skipped = false;
+            assert!(!can_go_to(Step::Input, Step::Sound, &ctx), "{reading:?}");
+            assert!(can_go_to(Step::Input, Step::Reading, &ctx), "{reading:?}");
+            ctx.reading_skipped = true;
+            assert!(can_go_to(Step::Input, Step::Sound, &ctx), "{reading:?}");
+        }
+        // It holds nobody whose OSD is in a file.
+        ctx.osd = OsdPlace::File;
+        ctx.reading_skipped = false;
+        assert!(can_go_to(Step::Input, Step::Render, &ctx));
+    }
+
+    #[test]
+    fn a_step_the_flight_does_not_have_cannot_be_gone_to() {
+        let mut ctx = ready();
+        assert!(!can_go_to(Step::Input, Step::Reading, &ctx));
+        ctx.osd = OsdPlace::Picture;
+        assert!(can_go_to(Step::Input, Step::Reading, &ctx));
+        assert!(!can_go_to(Step::Render, Step::Overlay, &ctx));
     }
 
     #[test]
@@ -261,9 +424,15 @@ mod tests {
 
     #[test]
     fn the_option_names_what_it_adds() {
-        assert_eq!(Step::Overlay.other_layers_name(), "SRT data");
-        assert_eq!(Step::Srt.other_layers_name(), "OSD");
-        assert_eq!(Step::Sound.other_layers_name(), "SRT and OSD data");
+        let mut ctx = ready();
+        assert_eq!(ctx.other_layers_name(Step::Overlay), Some("SRT data"));
+        assert_eq!(ctx.other_layers_name(Step::Srt), Some("OSD"));
+        assert_eq!(ctx.other_layers_name(Step::Sound), Some("SRT and OSD data"));
+        ctx.osd = OsdPlace::Picture;
+        assert_eq!(ctx.other_layers_name(Step::Srt), None);
+        assert_eq!(ctx.other_layers_name(Step::Sound), Some("SRT data"));
+        ctx.srt = false;
+        assert_eq!(ctx.other_layers_name(Step::Sound), None);
     }
 
     #[test]

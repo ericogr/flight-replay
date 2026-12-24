@@ -8,20 +8,27 @@ use iced::Length;
 use iced::widget::{checkbox, column, pick_list, row, text, text_input};
 
 use super::preview_view::{play_controls, play_quality_note, preview_block, sync_block};
-use super::widgets::{action, bullet, good, hint, labeled, page, problem, section, slider_row};
+use super::widgets::{
+    action, bullet, good, hint, labeled, offer_to_read, page, problem, secondary, section,
+    slider_row,
+};
 use crate::app::FlightReplay;
 use crate::message::{Message, ReadingMessage, SoundEdit};
 use crate::sound_params::{self, Group};
+use crate::wizard::OsdPlace;
 use flight_replay_core::display::clock_tenths;
 
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
+    let from_picture = app.telemetry_from_picture();
+    if app.osd_place() == OsdPlace::Picture && !from_picture {
+        return not_read_yet();
+    }
     let can_make = app.availability().sound.is_none();
     let toggle = checkbox(app.sound_on())
         .label("Make the motor sound")
         .on_toggle_maybe(can_make.then_some(Message::MakeSound));
 
     let mut items = vec![toggle.into()];
-    let from_picture = app.telemetry_from_picture();
     match (&app.osd, app.files_allow().sound) {
         (None, _) if from_picture => items.push(hint(
             "The sound follows the telemetry read from the picture.",
@@ -34,17 +41,13 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         (Some(_), Some(reason)) => items.push(problem(reason)),
         (Some(_), None) => {}
     }
-    if app.can_read_picture() {
-        items.push(action(
-            if from_picture {
-                "Change what is read from the picture…"
-            } else {
-                "Read from the picture…"
-            },
-            app.tools()
-                .is_some()
-                .then_some(Message::Reading(ReadingMessage::Open)),
+    if from_picture {
+        items.push(secondary(
+            "Change what is read from the picture…",
+            Some(Message::Reading(ReadingMessage::Open)),
         ));
+    } else if app.lacks_every_osd() {
+        items.push(offer_to_read(app));
     }
     if !can_make && !app.busy.telemetry {
         items.push(hint(
@@ -65,6 +68,22 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         items.push(sync_block(app));
     }
     page(items).into()
+}
+
+/// The OSD is in the picture and the user went on without reading it: there is one thing to do, so only that is shown.
+fn not_read_yet<'a>() -> Element<'a, Message> {
+    let items = column![
+        text(
+            "The motor sound follows the values of your OSD, above all the throttle. They are in the picture, and the program has to read them first."
+        ),
+        action("Read the OSD", Some(Message::Reading(ReadingMessage::Open))),
+    ]
+    .spacing(10);
+    page(vec![
+        section("The sound needs the OSD", items),
+        hint("Or go on to the next step: the video is then rendered without the motor sound."),
+    ])
+    .into()
 }
 
 fn coverage(app: &FlightReplay) -> Element<'_, Message> {

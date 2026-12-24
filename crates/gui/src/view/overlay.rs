@@ -5,20 +5,16 @@ use iced::Element;
 use iced::widget::{checkbox, column, row, text};
 
 use super::preview_view::{picture_controls, preview_block, sync_block};
-use super::widgets::{action, hint, page, section, slider_row};
+use super::widgets::{action, hint, offer_to_read, page, section, slider_row};
 use crate::app::FlightReplay;
 use crate::message::{Message, OsdEdit};
 
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     let reason = app.availability().osd;
-    let in_the_picture = app.telemetry_from_picture();
     let toggle = checkbox(app.draw_osd_on())
         .label("Draw the OSD on the video")
         .on_toggle_maybe(reason.is_none().then_some(Message::DrawOsd));
     let missing = reason.map(|reason| {
-        if in_the_picture {
-            return format!("{reason} There is nothing to draw here: go on to the next step.");
-        }
         format!(
             "{reason} Go back to the Input step to choose one, or go on: the video is then rendered without the OSD."
         )
@@ -68,16 +64,15 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     if let Some(message) = missing {
         items.push(hint(message));
     }
+    if app.lacks_every_osd() {
+        items.push(offer_to_read(app));
+    }
     items.push(section(
         "Preview",
         column![preview_block(app, true), picture_controls(app, "the OSD")].spacing(10),
     ));
-    // With the OSD in the picture there is nothing to place or hide, and nothing to synchronise: the telemetry was
-    // read from the frames themselves.
-    if !in_the_picture {
-        items.push(section("Position", placement));
-        items.push(section("Hidden elements", masks));
-        items.push(sync_block(app));
-    }
+    items.push(section("Position", placement));
+    items.push(section("Hidden elements", masks));
+    items.push(sync_block(app));
     page(items).into()
 }

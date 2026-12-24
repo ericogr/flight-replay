@@ -24,6 +24,7 @@ const LOGO_SIZE: f32 = 128.0;
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     let intro = column![
         text("Flight Replay adds the flight controller OSD, the SRT data and a synthetic motor sound to a Walksnail Avatar recording.").size(16),
+        text("A recording with the OSD already in the picture, such as one of a Caddx Ascent, gets the motor sound too: the program reads the values from the picture.").size(16),
         hint("The wizard goes through the video, what to draw on it, the sound and how to encode the result."),
     ]
     .spacing(6)

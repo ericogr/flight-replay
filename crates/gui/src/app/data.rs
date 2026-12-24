@@ -9,7 +9,7 @@ use std::sync::Arc;
 use flight_replay_core::telemetry::{CsvOptions, Summary};
 use iced::Task;
 
-use super::{FlightReplay, Panel};
+use super::FlightReplay;
 use crate::message::{DataMessage, Message};
 use crate::tasks;
 
@@ -22,6 +22,7 @@ impl FlightReplay {
                     return self.stop_play();
                 }
             }
+            DataMessage::Close => self.data.open = false,
             DataMessage::Signal(key) => self.data.signal = Some(key),
             DataMessage::WithoutGps(without) => self.data.without_gps = without,
             DataMessage::Export => return self.export_csv(),
@@ -40,7 +41,7 @@ impl FlightReplay {
         };
         self.data.summary = Some(Arc::new(Summary::of(&telemetry.recording.table)));
         self.data.exported = None;
-        self.panel = Some(Panel::Data);
+        self.data.open = true;
     }
 
     fn export_csv(&mut self) -> Task<Message> {

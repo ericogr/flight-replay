@@ -15,6 +15,7 @@ use flight_replay_core::config::{self, Settings, SettingsError};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{StretchInput, SyncInput};
+use crate::wizard::OsdPlace;
 
 /// The colour scheme of the window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +56,9 @@ pub struct Preferences {
     pub theme: ThemeChoice,
     /// The folder the last video was opened from.
     pub last_video_dir: Option<PathBuf>,
+    /// Where the user said the OSD is, for a video with no `.osd` file next to it. The answer is offered again for the
+    /// next such video. `None` until the user is asked.
+    pub missing_osd: Option<OsdPlace>,
     /// Show the FFmpeg command on the last step, before the render. Off until the user asks for it.
     pub show_command: bool,
     /// The preview of a step also shows the layers of the other steps (the OSD in the step of the SRT data, the SRT
@@ -80,6 +84,7 @@ impl Default for Preferences {
         Self {
             theme: ThemeChoice::default(),
             last_video_dir: None,
+            missing_osd: None,
             show_command: false,
             show_other_layers: true,
             selected_preset: None,
@@ -160,6 +165,7 @@ mod tests {
         let preferences = Preferences {
             theme: ThemeChoice::Dark,
             last_video_dir: Some(PathBuf::from("/flights")),
+            missing_osd: Some(OsdPlace::Picture),
             show_command: true,
             show_other_layers: false,
             selected_preset: Some("Loud".to_owned()),

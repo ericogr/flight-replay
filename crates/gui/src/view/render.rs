@@ -2,14 +2,14 @@
 // Copyright (C) 2026 EricoGR
 
 use flight_replay_core::render::{Mode, Outcome};
-use iced::widget::{checkbox, column, progress_bar, row, text};
-use iced::{Element, Font};
+use iced::widget::{checkbox, column, progress_bar, row, space, text};
+use iced::{Element, Font, Length};
 
-use super::widgets::{action, bullet, good, hint, page, problem, section};
+use super::widgets::{action, bullet, good, hint, page, problem, progress, secondary, section};
 use crate::app::FlightReplay;
 use crate::message::Message;
 use crate::state::{Confirmation, QueueStatus, RenderState, Running};
-use crate::wizard::{self, Step};
+use crate::wizard::{self, OsdPlace, Step};
 use flight_replay_core::display::clock_tenths;
 use flight_replay_core::paths::file_name;
 
@@ -18,20 +18,15 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     match &app.render {
         RenderState::Idle => {
             items.push(section("Command", commands(app)));
-            items.push(start(app));
+            for reason in cannot_start(app) {
+                items.push(problem(reason));
+            }
         }
         RenderState::Running(running) => items.push(section("Rendering", running_view(running))),
         RenderState::Finished(result) => {
             items.push(match result {
                 Ok(outcome) => section("Done", finished(outcome)),
-                Err(error) => section(
-                    "The render did not finish",
-                    column![
-                        problem(error.clone()),
-                        action("Try again", Some(Message::StartRender))
-                    ]
-                    .spacing(8),
-                ),
+                Err(error) => section("The render did not finish", problem(error.clone())),
             });
         }
     }
@@ -95,19 +90,10 @@ fn queue(app: &FlightReplay) -> Element<'_, Message> {
             .items
             .iter()
             .any(|i| !matches!(i.status, QueueStatus::Waiting | QueueStatus::Running));
-        items = items.push(
-            row![
-                action(
-                    "Start the queue",
-                    (queue.waiting() > 0 && !rendering).then_some(Message::QueueStart)
-                ),
-                action(
-                    "Clear the finished",
-                    finished.then_some(Message::QueueClearFinished)
-                ),
-            ]
-            .spacing(8),
-        );
+        items = items.push(action(
+            "Clear the finished",
+            finished.then_some(Message::QueueClearFinished),
+        ));
     }
     items.into()
 }
@@ -144,7 +130,12 @@ fn summary(app: &FlightReplay) -> Element<'_, Message> {
     } else {
         format!("Adds: {}", added.join(", "))
     }));
-    for left_out in app.availability().omissions(&app.settings) {
+    if app.osd_place() == OsdPlace::Picture {
+        lines = lines.push(hint(
+            "The OSD is already in the picture, and stays as it is.",
+        ));
+    }
+    for left_out in app.omissions() {
         lines = lines.push(hint(left_out.to_string()));
     }
     lines = lines.push(text(if osd || srt {
@@ -202,23 +193,53 @@ fn commands(app: &FlightReplay) -> Element<'_, Message> {
         .into()
 }
 
-fn start(app: &FlightReplay) -> Element<'_, Message> {
-    let mut problems = wizard::problems(Step::Render, &app.context());
-    if problems.is_empty()
-        && let Err(more) = app.build_plan()
-    {
-        problems = more;
+/// What takes the place of Next on the last step: the button that starts the work, how far the work has come, and Close
+/// when there is nothing left to do. With videos waiting in the queue, the queue is the work.
+pub fn way_on(app: &FlightReplay) -> Element<'_, Message> {
+    if let RenderState::Running(running) = &app.render {
+        let what = if running.cancelling {
+            "Stopping"
+        } else {
+            "Rendering"
+        };
+        let stop = (!running.cancelling).then_some(Message::Ask(Confirmation::StopRender));
+        return progress(what, overall(running), stop)
+            .spacing(12)
+            .align_y(iced::Alignment::Center)
+            .into();
     }
-    let mut items = column![].spacing(8);
-    for problem_text in &problems {
-        items = items.push(problem(problem_text.clone()));
+    if app.queue.running {
+        // Between two videos.
+        return space::horizontal().width(Length::Shrink).into();
     }
-    items
-        .push(action(
+    let (label, message) = match &app.render {
+        RenderState::Finished(Ok(_)) => ("Close", Some(Message::CloseRequested)),
+        RenderState::Finished(Err(_)) => ("Try again", Some(Message::StartRender)),
+        RenderState::Idle | RenderState::Running(_) => (
             "Start the render",
-            problems.is_empty().then_some(Message::StartRender),
-        ))
+            cannot_start(app).is_empty().then_some(Message::StartRender),
+        ),
+    };
+    if app.queue.waiting() > 0 {
+        row![
+            secondary(label, message),
+            action("Start the queue", Some(Message::QueueStart))
+        ]
+        .spacing(12)
         .into()
+    } else {
+        action(label, message)
+    }
+}
+
+/// Why the render cannot start. Empty when it can.
+fn cannot_start(app: &FlightReplay) -> Vec<String> {
+    let problems = wizard::problems(Step::Render, &app.context());
+    if problems.is_empty() {
+        app.build_plan().err().unwrap_or_default()
+    } else {
+        problems
+    }
 }
 
 fn fraction((done, total): (u64, u64)) -> f32 {
@@ -229,13 +250,18 @@ fn fraction((done, total): (u64, u64)) -> f32 {
     }
 }
 
-fn running_view(running: &Running) -> Element<'_, Message> {
-    let elapsed = running.started.elapsed();
-    let overall = if running.video.1 > 0 {
+/// How far the whole render has come: the video is most of the work, once it has begun.
+fn overall(running: &Running) -> f32 {
+    if running.video.1 > 0 {
         fraction(running.video)
     } else {
         fraction(running.audio)
-    };
+    }
+}
+
+fn running_view(running: &Running) -> Element<'_, Message> {
+    let elapsed = running.started.elapsed();
+    let overall = overall(running);
     let eta = if overall > 0.02 {
         let total = elapsed.as_secs_f32() / overall;
         format!(
@@ -280,12 +306,7 @@ fn running_view(running: &Running) -> Element<'_, Message> {
     for warning in &running.warnings {
         items = items.push(bullet(warning));
     }
-    items
-        .push(action(
-            "Cancel",
-            (!running.cancelling).then_some(Message::Ask(Confirmation::StopRender)),
-        ))
-        .into()
+    items.into()
 }
 
 fn finished(outcome: &Outcome) -> Element<'_, Message> {
@@ -322,7 +343,7 @@ fn finished(outcome: &Outcome) -> Element<'_, Message> {
         .push(
             row![
                 action("Open the folder", Some(Message::OpenOutputFolder)),
-                action("Render again", Some(Message::StartRender))
+                secondary("Render again", Some(Message::StartRender))
             ]
             .spacing(8),
         )

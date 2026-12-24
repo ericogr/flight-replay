@@ -180,22 +180,37 @@ top right). The search order is in [docs/build.md](docs/build.md).
    timing by eye.
 6. **Output.** Encoder, bitrate, 1440p, file name. You can render only a stretch first, as a quick test.
 7. **Render.** The summary and the progress. The queue is here too. Tick "Show the FFmpeg command before rendering"
-   to see, and copy, the commands that will run; it is off until you ask for it. When the render has ended well and no
-   queue is being worked through, **Close** appears where Next is on the other steps, and closes the program.
+   to see, and copy, the commands that will run; it is off until you ask for it. **Start the render** is where Next is on
+   the other steps (with videos waiting in the queue, **Start the queue** is beside it). In the same place you see the
+   progress with **Cancel**, and, when the render has ended well and no queue is being worked through, **Close**, which
+   closes the program.
 
 **Flight data** (the button at the top, once there is telemetry) shows the statistics of the flight, a graph of each
 value and the track flown, and **Export as CSV…** saves one row for each instant and one column for each value. A
 value that was not read is left empty. You can leave the GPS positions out, which show where you fly.
 
-**A video with no `.osd` file.** On the Input step, or on the Motor sound step, choose **Read from the picture…**:
+**A video with no `.osd` file.** The Input step asks where the OSD is, and the wizard then shows only the steps that
+this video needs, so it waits for the answer. The answer is remembered for the next one.
+
+- **Already in the picture** (a Caddx Ascent, for one): the steps are Welcome, Input, **Read the OSD**, Motor sound,
+  Output and Render. There is no OSD to draw and no font to choose.
+- **In an .osd file**: choose the file; the steps are the seven above.
+- **There is no OSD**: the motor sound has nothing to follow, and only the data of an `.srt` file can be added.
+
+The SRT data have their step whenever there is an `.srt` file. **Read the OSD** goes like this:
 
 1. Move to a moment that shows the layout you use in flight.
-2. Click a yellow box, or drag over a value; say what it is, type exactly what it shows, and **Add this value**.
-   Mark the values of the goggles too (voltages, bitrate, latency, distance), typed with their unit.
+2. The list at the top has the values the motor sound follows; only the throttle is needed. Choose **Mark it**, click
+   the value on the picture (or drag over it), type exactly what it shows, and **Add this value**. Any other value can
+   be marked for the flight data, those of the goggles too (voltages, bitrate, latency, distance), typed with their
+   unit.
 3. The program warns of digits it has not seen yet, for the OSD and for the goggles. Go to a moment that shows them and
    add the value again: a digit that was never taught may be left out or read wrong.
 4. If you change the layout during the flight, choose **New layout from this time** and mark the values that moved.
-5. **Read the whole video.** What was marked is kept for the next video of the same size.
+5. **Read the video and continue**, which stands where Next is on the other steps, reads the whole video and goes on to
+   the next step. **Skip, no motor sound** goes on without reading. If you change what is marked, the video is read
+   again before you go on. What was marked is kept for the next video of the same size: check the values on the
+   picture, and read it.
 
 The program reads what it is sure of and leaves the rest empty. It is only as good as what you type: compare a few
 values with the picture before trusting them. This was tried on recordings of one Ascent only.
@@ -206,6 +221,7 @@ up. The video you render is not affected.
 The preview of steps 3, 4 and 5 shows the OSD and the SRT data together, as the render will draw them. To see only
 the layer of the step, untick "Also show the SRT data in the preview" (step 3) or "Also show the OSD in the preview"
 (step 4); in step 5, "Also show the SRT and OSD data in the preview" adds or removes both. It only changes the preview.
+With the OSD in the picture the option is there only for the SRT data, if there are any.
 
 A video can also be given on the command line: `flight-replay video.mp4`.
 

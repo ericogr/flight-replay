@@ -12,11 +12,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A video with the OSD already in the picture and no `.osd` file (a Caddx Ascent, for one) can be read: you mark the
   values on a frame and type what they show, and the telemetry read drives the motor sound. Layouts that change during
   the flight are marked as separate layouts.
+- For a video with no `.osd` file the Input step asks where the OSD is (already in the picture, in an `.osd` file, or
+  nowhere), waits for the answer, and the wizard shows only the steps that such a video needs. With the OSD in the picture there is no step
+  to draw it, no font to choose and no warning about missing files; **Read the OSD** is a step of its own, which lists
+  the values the motor sound follows and which of them are marked, and the button that goes on is the one that reads the
+  video, so it cannot be forgotten (going on without the sound has its own button). The answer and what was
+  marked are kept for the next flight. A flight with its `.osd` has the same steps as before.
 - **Flight data**: statistics, graphs, the GPS track and a CSV export, from an `.osd` file or from the picture, with no
   render. The GPS positions can be left out of the CSV.
 
+### Changed
+
+- On the last step, **Start the render**, **Start the queue**, **Try again** and the progress with **Cancel** are where
+  Next is on the other steps, always in view, and no longer in the page.
+
 ### Fixed
 
+- An `.osd` file that could not be read was shown as "None found next to the video", with no way to take it out. It is
+  named now, and can be changed or removed.
 - The flight mode and the status messages of an `.osd` file were never read by the application: the line under the
   picture of the sound step did not show them. They are read now, and are in the flight data and in the CSV.
 - A value of a burned-in OSD with a box of the goggles behind it could be read as the same wrong number for the whole

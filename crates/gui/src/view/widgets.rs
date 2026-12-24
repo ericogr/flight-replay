@@ -6,19 +6,23 @@
 use std::path::Path;
 
 use iced::widget::{
-    Column, Row, button, column, container, row, slider, text, text_input, tooltip,
+    Column, Row, button, column, container, progress_bar, row, slider, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length, Theme};
 
 use flight_replay_core::paths::file_name;
 
-use crate::message::Message;
+use crate::app::FlightReplay;
+use crate::message::{Message, ReadingMessage};
 
 /// The width of the label of a control, so that the controls of a section line up.
 const LABEL_WIDTH: f32 = 190.0;
 
 /// The width of a box where a number is typed.
 const NUMBER_WIDTH: f32 = 120.0;
+
+/// The width of the bar that shows how far some work has come, beside its Cancel button.
+const PROGRESS_WIDTH: f32 = 260.0;
 
 /// What the screens say while the video encoders are being tried.
 pub const CHECKING_ENCODERS: &str = "Checking which video encoders work…";
@@ -135,6 +139,40 @@ pub fn action<'a>(
     button(text(label)).on_press_maybe(message).into()
 }
 
+/// A button that stands back beside the main one of its place, or the same button greyed out.
+pub fn secondary<'a>(
+    label: impl text::IntoFragment<'a>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    button(text(label))
+        .on_press_maybe(message)
+        .style(button::secondary)
+        .into()
+}
+
+/// One of several answers, of which the one in use stands out.
+pub fn answer<'a>(
+    label: impl text::IntoFragment<'a>,
+    in_use: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    if in_use {
+        action(label, Some(message))
+    } else {
+        secondary(label, Some(message))
+    }
+}
+
+/// How far some work has come and the way to stop it, in the place of the button that started it. `cancel` is `None`
+/// while it is stopping.
+pub fn progress<'a>(what: &str, share: f32, cancel: Option<Message>) -> Row<'a, Message> {
+    row![
+        text(format!("{what}: {:.0} %", f64::from(share) * 100.0)),
+        progress_bar(0.0..=1.0, share).length(PROGRESS_WIDTH),
+        secondary("Cancel", cancel),
+    ]
+}
+
 /// A path for showing: its name, with the folder in the tooltip.
 pub fn path_text<'a>(path: &Path) -> Element<'a, Message> {
     tooltip(
@@ -142,6 +180,21 @@ pub fn path_text<'a>(path: &Path) -> Element<'a, Message> {
         tip(path.display().to_string()),
         tooltip::Position::Bottom,
     )
+    .into()
+}
+
+/// The way out for a user with no `.osd` file who has the OSD in the picture, and did not say so on the Input step.
+pub fn offer_to_read<'a>(app: &FlightReplay) -> Element<'a, Message> {
+    column![
+        hint("Is the OSD already in the picture, as a Caddx Ascent records it? Then the program can read its values from there."),
+        action(
+            "Read the OSD from the picture",
+            app.tools()
+                .is_some()
+                .then_some(Message::Reading(ReadingMessage::Open)),
+        ),
+    ]
+    .spacing(6)
     .into()
 }
 

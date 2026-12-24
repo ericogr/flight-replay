@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
-//! The screen that reads the picture: the frame with what was found and marked on it, the form that says what the
+//! The step that reads the picture: the frame with what was found and marked on it, the form that says what the
 //! selection is, the layouts, and the reading of the whole video.
 
 use flight_replay_core::display::{clock, clock_tenths};
 use flight_replay_core::screen::{FieldValue, PixelRect, ReadOptions, Setup};
 use flight_replay_core::telemetry::format_reading;
 use iced::widget::canvas::Canvas;
-use iced::widget::{column, pick_list, progress_bar, row, slider, stack, text, text_input};
+use iced::widget::{column, container, pick_list, row, slider, stack, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::marks::{Backdrop, Marks};
-use super::widgets::{action, bullet, hint, labeled, page, problem, section};
+use super::widgets::{
+    action, bullet, good, hint, labeled, page, problem, progress, secondary, section,
+};
 use crate::app::FlightReplay;
-use crate::message::{Message, ReadingMessage};
-use crate::reading::{Choice, ReadingScreen, choices, label_of};
+use crate::message::{DataMessage, Message, ReadingMessage};
+use crate::reading::{Choice, ReadingScreen, SoundValue, choices, label_of, sound_values};
+use crate::state::Telemetry;
+use crate::wizard::{Context, OsdReading};
 
 /// The widest the frame is shown, in pixels of the window.
 const SHOWN_WIDTH: f32 = 1040.0;
@@ -27,16 +31,25 @@ fn send(message: ReadingMessage) -> Message {
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     let screen = &app.reading;
     let values = read_now(screen);
-    page(vec![
+    let mut items = vec![if screen.kept {
+        good(
+            "What you marked before is still here. Check that the values on the picture are right.",
+        )
+    } else {
         hint(
-            "Say what each value on the picture is, and type what it shows. Click a yellow box, or drag over the value. The program learns the characters from what you type, then reads the whole video.",
-        ),
-        section("Picture", picture(app, &values)),
-        section("Selected value", form(screen)),
-        section("Values of this layout", marked(screen, values)),
-        section("Read the video", run(screen)),
-    ])
-    .into()
+            "Show the program where the values are: choose one below, click it on the picture (or drag over it) and type what it shows. The program learns the characters and remembers them for the next flight.",
+        )
+    }];
+    if let Some(failure) = &screen.failure {
+        items.push(problem(failure.clone()));
+    }
+    if let Some(setup) = &screen.setup {
+        items.push(section("What the motor sound follows", reading(app, setup)));
+    }
+    items.push(section("Picture", picture(app, &values)));
+    items.push(section("Selected value", form(screen)));
+    items.push(section("Values of this layout", marked(screen, values)));
+    page(items).into()
 }
 
 /// A marked value on the frame shown: where it is, its column, and what it reads.
@@ -126,7 +139,7 @@ fn form(screen: &ReadingScreen) -> Element<'_, Message> {
         hint(if selected {
             "The pink box is selected. It must cover the value: its digits, not the icon beside it. Leave room for more digits where the number can grow."
         } else {
-            "Nothing is selected."
+            "Nothing is selected. Click a yellow box on the picture, or drag over a value."
         }),
         row![
             resize("Wider to the left", 1, 0),
@@ -209,16 +222,6 @@ fn marked(screen: &ReadingScreen, values: Vec<Value>) -> Element<'_, Message> {
             .align_y(Alignment::Center),
         );
     }
-    let missing = setup.missing_digits();
-    for (font, digits) in [("the OSD", missing.osd), ("the goggles", missing.goggles)] {
-        if digits.is_empty() {
-            continue;
-        }
-        let list: String = digits.iter().collect();
-        items = items.push(problem(format!(
-            "Digits of {font} not learned yet: {list}. Values that show them are left out or may be read wrong. Go to a time where a value shows them, and add that value again."
-        )));
-    }
     items
         .push(bullet(
             "Add a value again to teach it more: a value of the same kind replaces the box and keeps what was learned.",
@@ -230,29 +233,129 @@ fn marked(screen: &ReadingScreen, values: Vec<Value>) -> Element<'_, Message> {
         .into()
 }
 
-fn run(screen: &ReadingScreen) -> Element<'_, Message> {
-    if let Some(run) = &screen.run {
-        return column![
-            progress_bar(0.0..=1.0, run.share),
-            action("Cancel", Some(send(ReadingMessage::Cancel))),
-        ]
-        .spacing(8)
-        .into();
-    }
-    let rate = screen.options.rate as u32;
-    let marked = screen.setup.as_ref().is_some_and(Setup::has_fields);
-    column![
-        labeled(
-            "Readings a second",
-            pick_list(ReadOptions::RATES, Some(rate), |r| {
-                send(ReadingMessage::Rate(r))
-            })
+/// What takes the place of Next on this step: the button that is pressed anyway is the one that reads the video, so
+/// that it cannot be forgotten. Going on without the sound has a button of its own.
+pub fn way_on<'a>(app: &'a FlightReplay, ctx: &Context) -> Element<'a, Message> {
+    let skip = secondary("Skip, no motor sound", Some(send(ReadingMessage::Skip)));
+    let why = hint(ctx.reading.left_to_do().unwrap_or_default());
+    let line = match (&app.reading.run, ctx.reading) {
+        (Some(run), _) => progress(
+            "Reading the video",
+            run.share,
+            Some(send(ReadingMessage::Cancel)),
         ),
-        action(
-            "Read the whole video",
-            marked.then_some(send(ReadingMessage::Start))
+        (None, OsdReading::Marked) => row![
+            skip,
+            action(
+                "Read the video and continue",
+                Some(send(ReadingMessage::Start))
+            ),
+        ],
+        (None, OsdReading::Done) => row![action("Next", Some(Message::Next))],
+        (None, _) => row![why, skip, action("Next", None)],
+    };
+    line.spacing(12).align_y(Alignment::Center).into()
+}
+
+/// What the sound asks for, what is still to be learned, and what came of reading the video. It
+/// is at the top, so that a user with the marks of another flight finds all there is to do without scrolling.
+fn reading<'a>(app: &'a FlightReplay, setup: &'a Setup) -> Element<'a, Message> {
+    let screen = &app.reading;
+    let mut items = column![].spacing(8);
+    let values = sound_values(&app.settings.sound.columns, setup);
+    let no_throttle = values.iter().any(|value| value.needed && !value.marked);
+    for value in &values {
+        items = items.push(sound_value(screen, value));
+    }
+    items = items.push(hint(
+        "Any other value can be marked too, for the flight data: altitude, distance, position…",
+    ));
+    let missing = setup.missing_digits();
+    for (font, digits) in [("the OSD", missing.osd), ("the goggles", missing.goggles)] {
+        if digits.is_empty() {
+            continue;
+        }
+        let list: String = digits.iter().collect();
+        items = items.push(problem(format!(
+            "Digits of {font} not learned yet: {list}. Values that show them are left out or may be read wrong. Go to a time where a value shows them, and add that value again."
+        )));
+    }
+    if app.telemetry_from_picture() {
+        items = items.push(what_was_read(app));
+    }
+    let rate = pick_list(
+        ReadOptions::RATES,
+        Some(screen.options.rate as u32),
+        |rate| send(ReadingMessage::Rate(rate)),
+    );
+    let mut options = row![rate, hint("readings a second")]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    // Without the throttle there is no sound to go on to, but the rest can still be read.
+    if setup.has_fields() && no_throttle && screen.run.is_none() {
+        options = options.push(secondary(
+            "Read only for the flight data",
+            Some(send(ReadingMessage::Start)),
+        ));
+    }
+    items.push(options).into()
+}
+
+/// One value the sound follows: whether it is marked, and the button that starts marking it.
+fn sound_value<'a>(screen: &ReadingScreen, value: &SoundValue) -> Element<'a, Message> {
+    let choice = Choice::column(&value.key);
+    let chosen = screen.choice.as_ref() == Some(&choice);
+    let status = if chosen {
+        text(if screen.selection.is_some() {
+            "Now type what it shows"
+        } else {
+            "Now click it on the picture"
+        })
+        .into()
+    } else if value.marked {
+        good("Marked")
+    } else if value.needed {
+        problem("Needed")
+    } else {
+        hint("Optional")
+    };
+    row![
+        text(label_of(&value.key)).width(Length::Fixed(340.0)),
+        container(hint(format!("for {}", value.gives))).width(Length::Fixed(320.0)),
+        container(status).width(Length::Fixed(200.0)),
+        secondary(
+            if value.marked {
+                "Mark again"
+            } else {
+                "Mark it"
+            },
+            Some(send(ReadingMessage::Choice(choice)))
         ),
     ]
-    .spacing(8)
+    .spacing(10)
+    .align_y(Alignment::Center)
     .into()
+}
+
+/// The video was read: what that gives.
+fn what_was_read(app: &FlightReplay) -> Element<'_, Message> {
+    let mut items = column![if app.reading.changed {
+        hint("The video was read, but not with what you changed since.")
+    } else {
+        good("The video was read.")
+    }]
+    .spacing(8);
+    if let Some(Telemetry {
+        signals: Err(error),
+        ..
+    }) = &app.telemetry
+    {
+        items = items.push(problem(error.clone()));
+    }
+    items
+        .push(secondary(
+            "See the flight data",
+            Some(Message::Data(DataMessage::Open)),
+        ))
+        .into()
 }

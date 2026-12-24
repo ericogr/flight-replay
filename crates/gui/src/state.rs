@@ -259,6 +259,8 @@ impl Running {
 /// What the screen of the flight data holds.
 #[derive(Debug, Default)]
 pub struct DataScreen {
+    /// It is drawn over the current step, which keeps its state.
+    pub open: bool,
     /// The statistics of the telemetry, worked out when the screen is opened.
     pub summary: Option<Arc<Summary>>,
     /// The signal whose graph is shown.

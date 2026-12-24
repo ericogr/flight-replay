@@ -77,8 +77,8 @@ crates/gui/src
 ├── preferences.rs  what the window remembers (colour scheme, last folder, the options of the previews, the timing of
 │                   the OSD, the output options that are not in the core, the sound that was chosen), kept in the same
 │                   file as the settings
-├── wizard.rs       the seven steps, the rules for moving between them, and which layers the preview of each step
-│                   has, with no iced in it
+├── wizard.rs       the steps, which of them a flight has, the rules for moving between them, and which layers the
+│                   preview of each step has, with no iced in it
 ├── tasks.rs        work that must not block the window (opening files, probing, rendering): runs on a thread and
 │                   answers with a message
 ├── preview.rs      what a preview picture is made from (`Scene`) and the layers drawn on it (`Layers`), which the
@@ -88,7 +88,8 @@ crates/gui/src
 │                   thread draws on each frame and sends it when the clock gets to it
 ├── audio.rs        plays the sound of the sound preview
 ├── logo.rs         the icon built into the program, decoded once, for the window and for the welcome step
-├── reading.rs      what the screen that reads the picture holds and its choices, with no iced in it
+├── reading.rs      what the step that reads the picture holds, its choices, and the values it asks for the sound, with
+│                   no iced in it
 ├── sound_params.rs the table of sound parameters the sound step draws its sliders from (with a range for a drone where it differs)
 ├── app/            the state of the application and how it reacts
 │   ├── mod.rs        the struct, and `update`: one flat table from message to handler
@@ -152,6 +153,14 @@ Things worth knowing:
 - The wizard rules (`wizard.rs`) take a plain `Context` of facts, so the rules about what may come next are tested
   without a window. The facts about what is added are the effective ones (asked for, and allowed by the files), so the
   steps that choose what to add never hold the user back.
+- Which steps a flight has is worked out from its files and from where the OSD is (`Context::steps`), never stored. With
+  an `.osd` for some video the OSD is in a file; with none, only the user knows, and the answer is
+  `Preferences::missing_osd`; until it is given the Input step does not let the user go on. `FlightReplay::osd_place` is the one place that puts the two together. When a file or an
+  answer takes away the step the user is on, `update` goes to the Input step.
+- The step that reads the picture holds the user until the video is read with the marks as they are, or the user skips
+  it (`OsdReading`, `Context::reading_skipped`). Its button reads the video and the end of the reading goes on, unless
+  the throttle was not found or the user is marking something. The flight data are not a step:
+  `data.open` draws them over the current one, like the settings.
 - The settings of a render live in the core (`Settings`). The window keeps its own things in `Preferences` and
   writes both to one `settings.toml`: the preferences at the top, then the settings. The core can still read that
   file by itself.

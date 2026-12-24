@@ -24,7 +24,7 @@ use crate::sound_params::Param;
 use crate::state::{
     Confirmation, FileKind, FolderQueue, LoadedFont, LoadedOsd, LoadedSrt, Placing, ScaleChoice,
 };
-use crate::wizard::Step;
+use crate::wizard::{OsdPlace, Step};
 
 /// An edit of the OSD placement.
 #[derive(Debug, Clone, Copy)]
@@ -128,6 +128,7 @@ pub enum InstallMessage {
 #[derive(Debug, Clone)]
 pub enum DataMessage {
     Open,
+    Close,
     Signal(String),
     WithoutGps(bool),
     Export,
@@ -135,9 +136,10 @@ pub enum DataMessage {
     Exported(Result<PathBuf, String>),
 }
 
-/// What happens on the screen that reads the picture. A number says which request an answer is for.
+/// What happens on the step that reads the picture. A number says which request an answer is for.
 #[derive(Debug, Clone)]
 pub enum ReadingMessage {
+    /// Go to the step, from anywhere: the OSD is in the picture.
     Open,
     Time(f64),
     TimeReleased,
@@ -157,6 +159,8 @@ pub enum ReadingMessage {
     Rate(u32),
     Start,
     Cancel,
+    /// Go on without reading the video, and so without the sound.
+    Skip,
     Progress(u64, f32),
     Done(u64, Result<Arc<Reading>, String>),
 }
@@ -180,10 +184,8 @@ pub enum Message {
     Dialog(Box<Message>),
     /// The screen of the flight data.
     Data(DataMessage),
-    /// The screen that reads the picture, and the reading.
+    /// The step that reads the picture, and the reading.
     Reading(ReadingMessage),
-    /// Back from one of those screens to the step.
-    ClosePanel,
     OpenSettings,
     CloseSettings,
     /// Download and install FFmpeg, because the user asked for it.
@@ -197,6 +199,8 @@ pub enum Message {
     OpenSettingsFolder,
     OpenProjectPage,
     // files
+    /// Where the OSD is, when no video has an `.osd` file.
+    OsdIs(OsdPlace),
     /// Choose a file of this kind. For the videos, the ones chosen are the flight. For the `.osd` and the `.srt`, it is
     /// the file of the first video: another video has its own messages.
     Browse(FileKind),

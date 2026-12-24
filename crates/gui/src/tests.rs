@@ -29,7 +29,7 @@ use iced_runtime::Action;
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 
-use crate::app::{FlightReplay, Panel, ToolsState};
+use crate::app::{FlightReplay, ToolsState};
 use crate::message::{
     DataMessage, InstallMessage, Message, OsdEdit, OutputEdit, ReadingMessage, RenderFailure,
     RenderMessage, SoundEdit, SrtEdit, SyncEdit,
@@ -45,7 +45,7 @@ use crate::tasks;
 use crate::view;
 use crate::view::input::NO_FONT_HINT;
 use crate::view::sound::CUSTOM_SOUND_HINT;
-use crate::wizard::{PreviewLayers, Step};
+use crate::wizard::{OsdPlace, PreviewLayers, Step};
 
 /// The application, driven the way the user would.
 struct Harness {
@@ -545,6 +545,7 @@ fn a_video_with_only_an_srt_file_is_rendered_with_the_srt_data() {
         app.app.settings.draw_osd && app.app.settings.make_sound,
         "what the user asked for is not changed by a missing file"
     );
+    app.send(Message::OsdIs(OsdPlace::File));
     app.send(Message::GoTo(Step::Overlay));
     assert!(
         app.shows("There is no .osd file. Go back to the Input step to choose one, or go on: the video is then rendered without the OSD."),
@@ -915,6 +916,7 @@ fn a_field_the_srt_file_does_not_hold_cannot_be_ticked() {
     };
     let video = clip_with(&app, "flight", &["srt"]);
     app.send(Message::FileDropped(video));
+    app.send(Message::OsdIs(OsdPlace::File));
     app.send(Message::GoTo(Step::Srt));
     // The plain format has the distance and no temperature.
     assert!(app.shows("Distance"));
@@ -962,6 +964,7 @@ fn a_video_with_no_files_is_flagged_too() {
         return;
     };
     app.send(Message::FileDropped(clip_with(&app, "bare", &[])));
+    app.send(Message::OsdIs(OsdPlace::File));
     app.app.settings.draw_srt = true;
     app.send(Message::GoTo(Step::Input));
     assert!(app.shows(
@@ -1484,6 +1487,7 @@ fn the_button_opens_the_folder_the_video_was_written_in() {
     app.send(Message::FileDropped(clip_with(&app, "solo", &["srt"])));
     assert_eq!(app.app.output_folder(), None, "nothing has been rendered");
 
+    app.send(Message::OsdIs(OsdPlace::File));
     app.send(Message::GoTo(Step::Srt));
     app.click("Draw the SRT data on the video");
     // A folder inside a folder: the parent of the right folder is a different place.
@@ -2353,6 +2357,11 @@ fn close_is_offered_only_when_all_the_work_is_done() {
         app.app.render = state;
         assert!(!app.shows("Close"), "no Close {why}");
     }
+    // What a render that failed offers instead, in the same place.
+    assert!(matches!(
+        app.clicks("Try again").as_slice(),
+        [Message::StartRender]
+    ));
 
     app.app.render = a_render_that_ended_well();
     assert!(
@@ -2383,7 +2392,7 @@ fn the_flight_data_of_an_osd_file_is_shown_and_exported() {
     app.send(Message::Next);
     app.send(Message::VideosChosen(vec![fixture("clip-3s.mp4")]));
     app.click("Flight data");
-    assert_eq!(app.app.panel, Some(Panel::Data));
+    assert!(app.app.data.open);
     assert!(app.shows("Distance flown"));
     app.snapshot("data");
 
@@ -2395,7 +2404,7 @@ fn the_flight_data_of_an_osd_file_is_shown_and_exported() {
     assert!(app.shows(&format!("Saved to {}.", csv.display())));
 
     app.click("Close");
-    assert_eq!((app.app.panel, app.app.step), (None, Step::Input));
+    assert_eq!((app.app.data.open, app.app.step), (false, Step::Input));
 }
 
 /// A video with no `.osd` file, whose picture always shows a "1": a light bar with a dark outline.
@@ -2421,21 +2430,13 @@ fn picture_of_a_one(dir: &Path) -> Option<PathBuf> {
     Some(path)
 }
 
-#[test]
-fn a_video_with_the_osd_in_the_picture_is_marked_and_read() {
-    let Some(mut app) = Harness::start() else {
-        return;
-    };
-    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
-    app.send(Message::Next);
-    app.send(Message::VideosChosen(vec![video]));
-    assert!(
-        app.app.availability().sound.is_some(),
-        "nothing to follow yet"
+/// Shows the program the "1" of [`picture_of_a_one`] as the throttle, starting from the list of what the sound needs.
+fn mark_the_throttle(app: &mut Harness) {
+    app.click("Mark it");
+    assert_eq!(
+        app.app.reading.choice,
+        Some(Choice::column("osd_throttle_pct"))
     );
-
-    app.click("Read from the picture…");
-    assert_eq!(app.app.panel, Some(Panel::Reading));
     let on = |message| Message::Reading(message);
     app.send(on(ReadingMessage::Selected(PixelRect {
         x: 100,
@@ -2443,61 +2444,253 @@ fn a_video_with_the_osd_in_the_picture_is_marked_and_read() {
         width: 16,
         height: 28,
     })));
-    app.send(on(ReadingMessage::Choice(Choice::Column {
-        key: "osd_throttle_pct".into(),
-        label: "Throttle".into(),
-    })));
     app.send(on(ReadingMessage::Typed("1".into())));
-    app.send(on(ReadingMessage::Add));
+    app.click("Add this value");
     assert_eq!(app.app.reading.error, None);
-    app.snapshot("reading");
+}
 
-    app.click("Read the whole video");
-    assert_eq!(
-        app.app.panel,
-        Some(Panel::Data),
-        "{:?}",
-        app.app.reading.error
-    );
-    assert!(app.app.telemetry_from_picture());
-    assert_eq!(app.app.availability().sound, None);
-    app.snapshot("picture-data");
-
-    // Nothing says the OSD or the sound are lost for lack of a file, and there is no OSD to place.
-    app.click("Close");
-    assert!(!app.shows("Go back to the Input step"));
-    assert!(!app.shows(
-        "There is no .osd file for one.mp4: the OSD and the motor sound will be left out of the render. Choose the file here, or go on without it."
-    ));
+#[test]
+fn a_flight_with_the_osd_in_the_picture_goes_from_the_video_to_the_render() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
     app.send(Message::Next);
-    assert_eq!(app.app.step, Step::Overlay);
-    assert!(app.shows(
-        "The OSD is already in the picture. There is nothing to draw here: go on to the next step."
-    ));
-    assert!(!app.shows("Hidden elements"));
-    app.snapshot("picture-osd-step");
+    app.send(Message::VideosChosen(vec![video]));
 
-    // An .osd file that arrives takes the place of what was read from the picture.
-    app.send(Message::Data(DataMessage::Open));
-    app.send(Message::ClipFileChosen(
-        FileKind::Osd,
-        0,
-        Some(fixture("clip-3s.osd")),
-    ));
-    assert_eq!(app.app.panel, None);
-    assert!(app.app.picture.is_none() && !app.app.telemetry_from_picture());
-    app.send(Message::ClearClipFile(FileKind::Osd, 0));
+    // The user is asked, and is not told of files that such a video never has.
+    assert!(app.shows("Where is the OSD?"));
+    assert!(!app.shows("OSD font"));
+    assert!(app.shows("Say where the OSD is."));
+    assert!(app.clicks("Next").is_empty(), "the steps depend on it");
+    app.snapshot("picture-1-question");
+    app.click("Already in the picture");
+    for step in ["3  Read the OSD", "4  Motor sound", "6  Render"] {
+        assert!(app.shows(step), "{step}");
+    }
+    assert!(!app.shows("OSD font"));
+    app.snapshot("picture-2-answered");
+
+    // The steps beyond wait for the reading, or for the user to say that no sound is wanted.
+    assert!(app.clicks("4  Motor sound").is_empty());
+    app.click("Next");
+    assert_eq!(app.app.step, Step::Reading);
+    assert!(app.shows("Mark the throttle."));
+    assert!(app.clicks("Next").is_empty());
+    app.click("Skip, no motor sound");
+    assert_eq!(app.app.step, Step::Sound);
+    assert!(!app.shows("Make the motor sound"));
+    app.snapshot("picture-3-sound-unread");
+    app.click("Read the OSD");
+    assert_eq!(app.app.step, Step::Reading);
+    app.snapshot("picture-4-reading-new");
+
+    mark_the_throttle(&mut app);
+    app.snapshot("picture-5-marked");
+    app.click("Read the video and continue");
     assert!(
-        app.app.availability().sound.is_some(),
-        "the reading is gone"
+        app.app.telemetry_from_picture(),
+        "{:?}",
+        app.app.reading.failure
     );
+    assert_eq!(app.app.step, Step::Sound, "the end of the reading goes on");
 
-    // What was marked is offered again for a video of the same size.
+    app.click("Change what is read from the picture…");
+    app.snapshot("picture-6-read");
+    app.click("See the flight data");
+    app.snapshot("picture-data");
+    app.click("Close");
+    app.click("Next");
+    assert_eq!(app.app.step, Step::Sound);
+    assert!(app.app.sound_on());
+    assert!(!app.shows("Also show the SRT and OSD data in the preview"));
+    app.snapshot("picture-7-sound-ready");
+
+    app.click("Next");
+    app.click("Next");
+    assert_eq!(app.app.step, Step::Render);
+    assert!(app.shows("Adds: the motor sound"));
+    assert!(app.shows("Video: copied as it is"));
+    assert!(app.app.omissions().is_empty(), "nothing is missed");
+    app.snapshot("picture-8-render");
+    app.click("Start the render");
+    let RenderState::Finished(result) = &app.app.render else {
+        panic!("the render is over");
+    };
+    let outcome = result.as_ref().expect("the render succeeded");
+    assert!(outcome.audio_stats.is_some(), "the sound was made");
+}
+
+#[test]
+fn what_was_marked_and_answered_is_there_for_the_next_flight() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video.clone()]));
+    app.send(Message::Reading(ReadingMessage::Open));
+    mark_the_throttle(&mut app);
+    assert!(!app.app.reading.kept, "it was marked now");
+
     app.restart();
     app.send(Message::Next);
-    let video = app.dir.path().join("one.mp4");
+    app.send(Message::VideosChosen(vec![video.clone()]));
+    app.click("Next");
+    assert_eq!(app.app.step, Step::Reading, "the answer is remembered");
+    assert!(app.app.reading.kept);
+    app.snapshot("picture-9-kept");
+    app.click("Read the video and continue");
+    assert!(app.app.telemetry_from_picture());
+
+    // Another video has to be read too: the user is taken back, and the step has a picture of its own.
+    assert_eq!(app.app.step, Step::Sound);
+    let second = app.path("two.mp4");
+    std::fs::copy(video, &second).expect("a copy");
+    app.send(Message::VideosChosen(vec![second]));
+    assert_eq!(app.app.step, Step::Reading);
+    assert!(!app.app.telemetry_from_picture());
+    assert!(app.app.reading.shot.is_some());
+}
+
+#[test]
+fn files_that_arrive_or_another_answer_take_the_place_of_what_was_read() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    app.send(Message::Next);
     app.send(Message::VideosChosen(vec![video]));
-    app.send(on(ReadingMessage::Open));
-    let setup = app.app.reading.setup.as_ref().expect("the setup is kept");
-    assert_eq!(setup.segments[0].fields.len(), 1);
+    app.send(Message::Reading(ReadingMessage::Open));
+    mark_the_throttle(&mut app);
+    app.click("Read the video and continue");
+    assert!(app.app.telemetry_from_picture());
+
+    app.click("Back");
+    // With an .osd file there is nothing to read from the picture: the step goes, and the file is shown.
+    let osd = Some(fixture("clip-3s.osd"));
+    app.send(Message::ClipFileChosen(FileKind::Osd, 0, osd));
+    assert_eq!(app.app.step, Step::Input);
+    assert!(app.shows("3  OSD") && !app.shows("Where is the OSD?"));
+    assert!(app.app.picture.is_none() && !app.app.telemetry_from_picture());
+
+    app.send(Message::ClearClipFile(FileKind::Osd, 0));
+    assert!(app.shows("3  Read the OSD"));
+    assert!(app.app.availability().sound.is_some());
+
+    app.send(Message::Reading(ReadingMessage::Open));
+    app.click("Read the video and continue");
+    app.send(Message::GoTo(Step::Input));
+    app.click("There is no OSD");
+    assert!(app.app.telemetry.is_none());
+    assert!(app.shows("3  Output") && !app.shows("Motor sound"));
+}
+
+#[test]
+fn an_srt_file_brings_its_step_to_a_flight_with_the_osd_in_the_picture() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    app.send(Message::Next);
+    app.send(Message::FileDropped(clip_with(&app, "solo", &["srt"])));
+    app.click("Already in the picture");
+    assert!(app.shows("4  SRT data") && app.shows("5  Motor sound"));
+    app.send(Message::Clear(FileKind::Srt));
+    assert!(app.shows("4  Motor sound"));
+    assert!(!app.clicks("Add an .srt file…").is_empty());
+}
+
+#[test]
+fn an_osd_file_that_cannot_be_read_can_be_taken_out() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = clip_with(&app, "broken", &[]);
+    std::fs::write(app.path("broken.osd"), b"no").expect("the file");
+    app.send(Message::Next);
+    app.send(Message::FileDropped(video));
+    assert!(app.app.file_error(FileKind::Osd).is_some());
+    app.click("Remove");
+    assert!(app.shows("Where is the OSD?"));
+}
+
+#[test]
+fn a_reading_that_fails_says_so_beside_the_button_that_starts_it() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video.clone()]));
+    app.send(Message::Reading(ReadingMessage::Open));
+    mark_the_throttle(&mut app);
+    std::fs::remove_file(video).expect("the video goes away");
+    app.click("Read the video and continue");
+    let failure = app.app.reading.failure.clone().expect("the reason");
+    assert!(app.shows(&failure));
+    assert!(!app.app.telemetry_from_picture());
+    assert!(
+        !app.clicks("Read the video and continue").is_empty(),
+        "and it can be tried again"
+    );
+}
+
+#[test]
+fn marks_that_change_after_the_reading_are_read_again_before_going_on() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video]));
+    app.send(Message::Reading(ReadingMessage::Open));
+    mark_the_throttle(&mut app);
+    app.click("Read the video and continue");
+    app.click("Back");
+    assert!(!app.clicks("Next").is_empty(), "nothing changed");
+
+    app.send(Message::Reading(ReadingMessage::Rate(5)));
+    assert!(app.clicks("4  Motor sound").is_empty());
+    app.click("Read the video and continue");
+    assert_eq!(app.app.step, Step::Sound);
+
+    // Skipping leaves no sound of the marks before.
+    app.click("Back");
+    app.send(Message::Reading(ReadingMessage::Rate(1)));
+    app.click("Skip, no motor sound");
+    assert_eq!(app.app.step, Step::Sound);
+    assert!(!app.app.sound_on());
+
+    // Without the throttle the rest can be read, and the step does not go on by itself.
+    app.click("Read the OSD");
+    app.send(Message::Reading(ReadingMessage::Forget));
+    app.send(Message::Reading(ReadingMessage::Choice(Choice::column(
+        "osd_altitude_m",
+    ))));
+    app.send(Message::Reading(ReadingMessage::Selected(PixelRect {
+        x: 100,
+        y: 106,
+        width: 16,
+        height: 28,
+    })));
+    app.send(Message::Reading(ReadingMessage::Typed("1".into())));
+    app.click("Add this value");
+    app.click("Read only for the flight data");
+    assert_eq!(app.app.step, Step::Reading);
+    assert!(app.shows("The throttle was not found. Mark it again."));
+    app.click("Skip, no motor sound");
+    assert!(app.app.telemetry.is_some(), "the flight data stay");
+}
+
+#[test]
+fn a_render_shows_how_far_it_is_and_can_be_stopped_where_it_was_started() {
+    let (mut app, _render, _install) = with_work_running();
+    app.send(Message::CloseSettings);
+    app.app.step = Step::Render;
+    assert!(app.shows("Rendering: 0 %"));
+    app.snapshot("7b-rendering");
+    assert!(matches!(
+        app.clicks("Cancel").as_slice(),
+        [Message::Ask(Confirmation::StopRender)]
+    ));
 }

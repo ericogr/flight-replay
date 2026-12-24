@@ -35,7 +35,7 @@ use flight_replay_core::ffmpeg::{EncoderInfo, Tools};
 use flight_replay_core::font::{BundledFont, ScaledFont};
 use flight_replay_core::footage::Footage;
 use flight_replay_core::paths::file_name;
-use flight_replay_core::render::Availability;
+use flight_replay_core::render::{Availability, Omission};
 use flight_replay_core::screen::PICTURE_SOURCE;
 use flight_replay_core::synth::SignalSet;
 use flight_replay_core::telemetry::Recording;
@@ -50,21 +50,12 @@ use crate::state::{
     LoadedOsd, LoadedSrt, Placing, Preview, Queue, RenderState, SettingsScreen, Telemetry,
 };
 use crate::tasks;
-use crate::wizard::{self, Context, Step};
+use crate::wizard::{self, Context, OsdPlace, Step};
 use persist::SettingsFile;
 use play::{Playing, SoundRequest};
 
 /// How long, in milliseconds, a window that was asked to close waits for a render or an install to stop and clean up.
 const CLOSE_WAIT_MS: u64 = 10_000;
-
-/// A screen drawn over the current step, which keeps its state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Panel {
-    /// The statistics of the flight and the export.
-    Data,
-    /// Marking what is on the picture, to read it.
-    Reading,
-}
 
 /// The state of the search for FFmpeg.
 pub enum ToolsState {
@@ -185,8 +176,6 @@ pub struct FlightReplay {
     pub telemetry: Option<Telemetry>,
     /// What reading the picture gave, when the telemetry comes from it.
     pub picture: Option<PictureReport>,
-    /// The screen that is over the current step.
-    pub panel: Option<Panel>,
     pub data: DataScreen,
     pub reading: ReadingScreen,
     pub busy: Busy,
@@ -266,7 +255,6 @@ impl FlightReplay {
             scaled_font: None,
             telemetry: None,
             picture: None,
-            panel: None,
             data: DataScreen::default(),
             reading: ReadingScreen::default(),
             busy: Busy::default(),
@@ -369,6 +357,11 @@ impl FlightReplay {
     /// The facts the wizard rules work from.
     pub fn context(&self) -> Context {
         Context {
+            osd: self.osd_place(),
+            osd_unknown: self.lacks_every_osd() && self.preferences.missing_osd.is_none(),
+            reading: self.osd_reading(),
+            reading_skipped: self.reading.skipped,
+            srt: self.clips.iter().any(|clip| clip.srt.is_some()),
             tools_found: self.tools().is_some(),
             video: self.footage.is_some(),
             draw_osd: self.draw_osd_on(),
@@ -377,6 +370,29 @@ impl FlightReplay {
             output_path: !self.output_path.trim().is_empty(),
             encoder: !self.settings.output.encoder.is_empty(),
         }
+    }
+
+    /// Whether there are videos and none of them has an `.osd` file: only the user knows where the OSD is.
+    pub fn lacks_every_osd(&self) -> bool {
+        !self.clips.is_empty() && self.clips.iter().all(|clip| clip.osd.is_empty())
+    }
+
+    /// Where the OSD of the flight is: what the user said when no video has an `.osd` file, and otherwise a file.
+    pub fn osd_place(&self) -> OsdPlace {
+        if self.lacks_every_osd() {
+            self.preferences.missing_osd.unwrap_or_default()
+        } else {
+            OsdPlace::File
+        }
+    }
+
+    /// The user says where the OSD is. What was read from the picture goes when it is not there.
+    fn set_osd_place(&mut self, place: OsdPlace) -> Task<Message> {
+        self.preferences.missing_osd = Some(place);
+        if place != OsdPlace::Picture {
+            self.forget_picture();
+        }
+        Task::none()
     }
 
     /// What the files at hand allow, apart from what the telemetry says: why the OSD, the SRT data and the sound
@@ -416,9 +432,25 @@ impl FlightReplay {
 
     /// What the files and the telemetry allow. What is not allowed is left out of the render, and the steps say why.
     pub fn availability(&self) -> Availability {
-        self.files_allow()
-            .with_picture_telemetry(self.telemetry_from_picture())
-            .with_telemetry(self.telemetry_problem())
+        let mut files = self.files_allow();
+        if self.osd_place() == OsdPlace::Picture {
+            files = files.with_osd_in_picture(self.telemetry_from_picture());
+        }
+        files.with_telemetry(self.telemetry_problem())
+    }
+
+    /// What the user asked for that is left out of the render, with the reasons. Only what has a step in this flight
+    /// counts: nobody expects an OSD to be drawn on a video that has it in the picture.
+    pub fn omissions(&self) -> Vec<Omission> {
+        let steps = self.context().steps();
+        let settings = &self.settings;
+        let asked = Settings {
+            draw_osd: settings.draw_osd && steps.contains(&Step::Overlay),
+            draw_srt: settings.draw_srt && steps.contains(&Step::Srt),
+            make_sound: settings.make_sound && steps.contains(&Step::Sound),
+            ..settings.clone()
+        };
+        self.availability().omissions(&asked)
     }
 
     /// Why the telemetry cannot drive the sound yet, if it cannot: it is being read, it could not be read, or it
@@ -489,12 +521,6 @@ impl FlightReplay {
         }
     }
 
-    /// Whether the work of the wizard is over: a render ended well and no queue is being worked through. The last step
-    /// then offers to close the window.
-    pub fn work_is_done(&self) -> bool {
-        matches!(self.render, RenderState::Finished(Ok(_))) && !self.queue.running
-    }
-
     /// Whether a render is running.
     pub fn is_rendering(&self) -> bool {
         matches!(self.render, RenderState::Running(_))
@@ -550,8 +576,20 @@ impl FlightReplay {
 
     /// Reacts to a message, and writes the settings if the message changed them.
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        let task = self.react(message);
+        let mut task = self.react(message);
         self.drop_stale_question();
+        // The files or an answer may have taken away the step the user is on, or a video may have come that the user has
+        // to say something about: the Input step is where to look.
+        let ctx = self.context();
+        if !ctx.steps().contains(&self.step) || (ctx.osd_unknown && self.step > Step::Input) {
+            task = Task::batch([task, self.go_to(Some(Step::Input))]);
+        } else if self.step > Step::Reading
+            && ctx.osd == OsdPlace::Picture
+            && !wizard::problems(Step::Reading, &ctx).is_empty()
+        {
+            // Another video with the OSD in the picture: it has to be read too.
+            task = Task::batch([task, self.go_to(Some(Step::Reading))]);
+        }
         match self.save_when_changed() {
             Some(save) => Task::batch([task, save]),
             None => task,
@@ -566,8 +604,8 @@ impl FlightReplay {
     fn react(&mut self, message: Message) -> Task<Message> {
         match message {
             // moving between the steps
-            Message::Next => self.go_to(self.step.next()),
-            Message::Back => self.go_to(self.step.previous()),
+            Message::Next => self.go_to(self.context().next(self.step)),
+            Message::Back => self.go_to(self.context().previous(self.step)),
             Message::GoTo(step) => self.go_to(Some(step)),
 
             // the environment
@@ -589,10 +627,6 @@ impl FlightReplay {
             Message::Theme(theme) => self.choose_theme(theme),
             Message::Data(message) => self.data_message(message),
             Message::Reading(message) => self.reading_message(message),
-            Message::ClosePanel => {
-                self.panel = None;
-                Task::none()
-            }
             Message::OpenSettings => self.open_settings(),
             Message::CloseSettings => self.close_settings(),
             Message::InstallFfmpeg => self.install_ffmpeg(),
@@ -624,6 +658,7 @@ impl FlightReplay {
             }
 
             // the files
+            Message::OsdIs(place) => self.set_osd_place(place),
             Message::Browse(kind) => self.browse(kind),
             Message::FileChosen(kind, path) => {
                 path.map_or_else(Task::none, |path| self.open_file(kind, path))
@@ -769,6 +804,9 @@ impl FlightReplay {
             && (self.preview.handle.is_none() || self.preview.layers != self.layers_wanted())
         {
             return Task::batch([stopped, self.refresh_preview_if_open()]);
+        }
+        if leaving && target == Step::Reading {
+            return Task::batch([stopped, self.open_reading()]);
         }
         if target == Step::Render {
             self.refresh_command_lines();

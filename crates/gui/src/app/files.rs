@@ -336,6 +336,7 @@ impl FlightReplay {
             self.reload_osd(),
             self.reload_srt(),
             self.refresh_preview_if_open(),
+            self.reopen_reading(),
         ])
     }
 

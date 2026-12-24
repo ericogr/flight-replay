@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
-//! What the screen that reads the picture holds, and its choices, with no iced in it.
+//! What the step that reads the picture holds, its choices, and what it asks for the sound, with no iced in it.
 
 use std::fmt;
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::screen::{
     FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, ReadOptions, Setup,
 };
+use flight_replay_core::synth::ColumnSettings;
 use flight_replay_core::telemetry::catalog::{
     CATALOG, KEY_AIR_SPEED_KMH, KEY_ALTITUDE_M, KEY_BATT_CELL_V, KEY_CURRENT_A, KEY_FLIGHT_MODE,
     KEY_GPS_LAT, KEY_GPS_LON, KEY_GPS_SPEED_KMH, KEY_HOME_DIST_M, KEY_MAH_USED, KEY_THROTTLE_PCT,
@@ -43,6 +44,16 @@ pub enum Choice {
     Column { key: String, label: String },
     /// A value the user names.
     Custom,
+}
+
+impl Choice {
+    /// The column with this key, called what the screens call it.
+    pub fn column(key: &str) -> Self {
+        Self::Column {
+            key: key.to_owned(),
+            label: label_of(key),
+        }
+    }
 }
 
 impl fmt::Display for Choice {
@@ -96,6 +107,56 @@ fn goggles_label(desc: &str) -> String {
     format!("goggles: {desc}")
 }
 
+/// A value of the OSD that the motor sound follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundValue {
+    pub key: String,
+    /// What it gives the sound.
+    pub gives: &'static str,
+    /// Without it there is no sound.
+    pub needed: bool,
+    pub marked: bool,
+}
+
+/// The values worth marking for the sound, the needed one first, and whether each is marked in some layout. One speed
+/// is enough: with either marked, the other is not asked for. The attitude is left out, because most OSDs show it as a
+/// drawing and it changes little.
+pub fn sound_values(columns: &ColumnSettings, setup: &Setup) -> Vec<SoundValue> {
+    let marked = |key: &str| {
+        setup
+            .segments
+            .iter()
+            .flat_map(|segment| &segment.fields)
+            .any(|field| field.key == key)
+    };
+    let value = |key: &str, gives, needed| SoundValue {
+        key: key.to_owned(),
+        gives,
+        needed,
+        marked: marked(key),
+    };
+    let speeds = [&columns.air_speed, &columns.gps_speed];
+    let one_speed_marked = speeds.iter().any(|key| marked(key));
+    let mut values = vec![
+        value(&columns.throttle, "the pitch of the motor", true),
+        value(&columns.current, "how hard the motor works", false),
+    ];
+    values.extend(
+        speeds
+            .into_iter()
+            .filter(|key| marked(key) || !one_speed_marked)
+            .map(|key| value(key, "the wind (one speed is enough)", false)),
+    );
+    values.push(value(
+        &columns.cell_voltage,
+        "the motor slowing down as the battery drains",
+        false,
+    ));
+    // An empty name turns the signal off in the settings.
+    values.retain(|value| !value.key.is_empty());
+    values
+}
+
 /// The column of a value the user named, or `None` for a name with no letter or digit.
 pub fn custom_key(name: &str) -> Option<String> {
     let slug: String = name
@@ -136,10 +197,12 @@ pub struct ReadingRun {
     pub cancel: CancelToken,
 }
 
-/// The screen where the user says what is on the picture.
+/// The step where the user says what is on the picture.
 #[derive(Debug, Default)]
 pub struct ReadingScreen {
     pub setup: Option<Setup>,
+    /// What is marked was marked before this video was opened, and the user has not changed it.
+    pub kept: bool,
     /// The time of the video the slider is at.
     pub time_s: f64,
     pub shot: Option<Shot>,
@@ -150,8 +213,16 @@ pub struct ReadingScreen {
     pub choice: Option<Choice>,
     pub custom_name: String,
     pub typed: String,
-    /// Why the last thing asked could not be done.
+    /// The marks or the rate changed after the last reading was started, or it failed: what was read is not what they
+    /// would give.
+    pub changed: bool,
+    /// The user chose to go on without reading the video.
+    pub skipped: bool,
+    /// Why the selection could not be added.
     pub error: Option<String>,
+    /// Why the picture, the marks that were kept or the whole video could not be read. It is shown at the top, where
+    /// the reading is started, and not with the selection.
+    pub failure: Option<String>,
     pub options: ReadOptions,
     pub run: Option<ReadingRun>,
     /// The number of the reading that is going on: what an earlier one says is ignored.
@@ -171,6 +242,7 @@ impl ReadingScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flight_replay_core::screen::{Field, Grid};
 
     #[test]
     fn names_the_values_of_the_user() {
@@ -180,6 +252,52 @@ mod tests {
         );
         assert_eq!(custom_key(" ! "), None);
         assert_eq!(label_of("custom_motor_temp"), "motor temp");
+    }
+
+    #[test]
+    fn the_sound_asks_for_the_throttle_and_for_one_speed() {
+        let columns = ColumnSettings::default();
+        let grid = Grid::for_height(720);
+        let mut setup = Setup::new(1280, 720, grid);
+        let keys = |setup: &Setup| -> Vec<(String, bool)> {
+            sound_values(&columns, setup)
+                .into_iter()
+                .map(|value| (value.key, value.marked))
+                .collect()
+        };
+        let named = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+            list.iter().map(|(k, m)| ((*k).to_owned(), *m)).collect()
+        };
+        assert_eq!(
+            keys(&setup),
+            named(&[
+                (KEY_THROTTLE_PCT, false),
+                (KEY_CURRENT_A, false),
+                (KEY_AIR_SPEED_KMH, false),
+                (KEY_GPS_SPEED_KMH, false),
+                (KEY_BATT_CELL_V, false),
+            ])
+        );
+
+        let somewhere = PixelRect {
+            x: 100,
+            y: 100,
+            width: 32,
+            height: 36,
+        };
+        for key in [KEY_THROTTLE_PCT, KEY_GPS_SPEED_KMH] {
+            let field = Field::selected(key.to_owned(), &grid, somewhere);
+            setup.segments[0].fields.push(field);
+        }
+        assert_eq!(
+            keys(&setup),
+            named(&[
+                (KEY_THROTTLE_PCT, true),
+                (KEY_CURRENT_A, false),
+                (KEY_GPS_SPEED_KMH, true),
+                (KEY_BATT_CELL_V, false),
+            ])
+        );
     }
 
     #[test]

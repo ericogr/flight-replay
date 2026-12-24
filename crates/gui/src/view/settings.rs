@@ -9,7 +9,9 @@ use flight_replay_core::ffmpeg::install::{Build, Stage};
 use iced::Element;
 use iced::widget::{button, column, progress_bar, row, text};
 
-use super::widgets::{CHECKING_ENCODERS, NO_ENCODER, action, good, hint, page, problem, section};
+use super::widgets::{
+    CHECKING_ENCODERS, NO_ENCODER, action, answer, good, hint, page, problem, section,
+};
 use crate::app::{FlightReplay, ToolsState};
 use crate::message::Message;
 use crate::preferences::ThemeChoice;
@@ -175,14 +177,11 @@ fn install_hint() -> &'static str {
 
 fn theme_buttons(app: &FlightReplay) -> Element<'_, Message> {
     row(ThemeChoice::ALL.map(|choice| {
-        button(text(choice.label()))
-            .on_press(Message::Theme(choice))
-            .style(if app.preferences.theme == choice {
-                button::primary
-            } else {
-                button::secondary
-            })
-            .into()
+        answer(
+            choice.label(),
+            app.preferences.theme == choice,
+            Message::Theme(choice),
+        )
     }))
     .spacing(8)
     .into()

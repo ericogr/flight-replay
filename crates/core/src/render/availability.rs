@@ -73,14 +73,14 @@ impl Availability {
         }
     }
 
-    /// Takes the telemetry read from the picture for the sound, when there is no `.osd` file. The OSD is then
-    /// already in the picture, and nothing is drawn.
+    /// The OSD is already in the picture, and there is no `.osd` file: nothing is drawn, and the sound follows the
+    /// telemetry read from the picture, once it has been `read`.
     #[must_use]
-    pub fn with_picture_telemetry(mut self, read: bool) -> Self {
-        if read {
-            self.osd = Some("The OSD is already in the picture.".to_owned());
-            self.sound = None;
-        }
+    pub fn with_osd_in_picture(mut self, read: bool) -> Self {
+        self.osd = Some("The OSD is already in the picture.".to_owned());
+        self.sound = (!read).then(|| {
+            "The OSD in the picture has not been read: the sound follows its values.".to_owned()
+        });
         self
     }
 
@@ -162,9 +162,16 @@ mod tests {
 
     #[test]
     fn telemetry_read_from_the_picture_allows_the_sound_and_not_the_drawing() {
-        let availability = Availability::new(None, true, false).with_picture_telemetry(true);
-        let restricted = availability.restrict(&wanted());
-        assert!(restricted.make_sound && !restricted.draw_osd);
+        let files = Availability::new(None, true, false);
+        let read = files.clone().with_osd_in_picture(true).restrict(&wanted());
+        assert!(read.make_sound && !read.draw_osd);
+
+        let unread = files.with_osd_in_picture(false);
+        assert!(!unread.restrict(&wanted()).make_sound);
+        assert!(
+            unread.sound.is_some_and(|r| !r.contains(".osd")),
+            "a file that such a video never has is not asked for"
+        );
     }
 
     #[test]
