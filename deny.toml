@@ -7,6 +7,8 @@
 all-features = true
 
 [advisories]
+# `all` also reports the unmaintained crates that are not direct dependencies (cargo-deny 0.22 stopped doing so).
+unmaintained = "all"
 # Unmaintained crates reached through iced 0.14. They are not vulnerabilities, and no safe upgrade exists yet.
 # Each entry is reviewed when iced is updated. Remove an entry once its crate is no longer in the tree.
 ignore = [
