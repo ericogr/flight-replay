@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the values the motor sound follows and which of them are marked, and the button that goes on is the one that reads the
   video, so it cannot be forgotten (going on without the sound has its own button). The answer and what was
   marked are kept for the next flight. A flight with its `.osd` has the same steps as before.
+- Profiles for reading the OSD from the picture: besides the default one, as many as you want, each with its own marks,
+  empty or copied from another. The one used last is remembered. What was marked before is the default profile.
 - **Flight data**: statistics, graphs, the GPS track and a CSV export, from an `.osd` file or from the picture, with no
   render. The GPS positions can be left out of the CSV.
 

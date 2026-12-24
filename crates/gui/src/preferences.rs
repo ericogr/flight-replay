@@ -59,6 +59,9 @@ pub struct Preferences {
     /// Where the user said the OSD is, for a video with no `.osd` file next to it. The answer is offered again for the
     /// next such video. `None` until the user is asked.
     pub missing_osd: Option<OsdPlace>,
+    /// The profile of the marks on the picture that was used last, by its name. `None` is the default one, which is also
+    /// used for a video of a size that has no profile with this name.
+    pub reading_profile: Option<String>,
     /// Show the FFmpeg command on the last step, before the render. Off until the user asks for it.
     pub show_command: bool,
     /// The preview of a step also shows the layers of the other steps (the OSD in the step of the SRT data, the SRT
@@ -85,6 +88,7 @@ impl Default for Preferences {
             theme: ThemeChoice::default(),
             last_video_dir: None,
             missing_osd: None,
+            reading_profile: None,
             show_command: false,
             show_other_layers: true,
             selected_preset: None,
@@ -166,6 +170,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             last_video_dir: Some(PathBuf::from("/flights")),
             missing_osd: Some(OsdPlace::Picture),
+            reading_profile: Some("Wing".to_owned()),
             show_command: true,
             show_other_layers: false,
             selected_preset: Some("Loud".to_owned()),

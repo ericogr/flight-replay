@@ -97,6 +97,11 @@ impl Setup {
         self.segments.iter().any(|s| !s.fields.is_empty())
     }
 
+    /// Takes every mark out, and keeps the characters learned: another arrangement of the same OSD is written with them.
+    pub fn clear_marks(&mut self) {
+        self.segments = vec![Segment::first()];
+    }
+
     /// The layout in force at a time of the video.
     #[must_use]
     pub fn segment_at(&self, time_s: f64) -> usize {

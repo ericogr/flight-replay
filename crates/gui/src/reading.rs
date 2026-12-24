@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::screen::{
-    FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, ReadOptions, Setup,
+    DEFAULT_PROFILE, FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, ReadOptions, Setup,
+    profile_name, same_profile,
 };
 use flight_replay_core::synth::ColumnSettings;
 use flight_replay_core::telemetry::catalog::{
@@ -201,6 +202,12 @@ pub struct ReadingRun {
 #[derive(Debug, Default)]
 pub struct ReadingScreen {
     pub setup: Option<Setup>,
+    /// The profile that `setup` is, by its name; `None` is the default one. Every change of the setup is written to it.
+    pub profile: Option<String>,
+    /// The other profiles there are for videos of this size.
+    pub profiles: Vec<String>,
+    /// The name typed for a new profile.
+    pub profile_name: String,
     /// What is marked was marked before this video was opened, and the user has not changed it.
     pub kept: bool,
     /// The time of the video the slider is at.
@@ -230,6 +237,21 @@ pub struct ReadingScreen {
 }
 
 impl ReadingScreen {
+    /// The name typed for a new profile, if it can be one and is not taken.
+    pub fn new_profile(&self) -> Option<String> {
+        profile_name(&self.profile_name).filter(|_| !self.profile_is_taken())
+    }
+
+    /// Whether there is a profile with the name typed already.
+    pub fn profile_is_taken(&self) -> bool {
+        let typed = self.profile_name.trim();
+        self.profiles
+            .iter()
+            .map(String::as_str)
+            .chain([DEFAULT_PROFILE])
+            .any(|name| same_profile(name, typed))
+    }
+
     /// The column chosen for the selection.
     pub fn key(&self) -> Option<String> {
         match self.choice.as_ref()? {

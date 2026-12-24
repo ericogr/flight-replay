@@ -2,7 +2,7 @@
 // Copyright (C) 2026 EricoGR
 
 //! The questions the window asks before it does what cannot be undone: closing while a render or an install runs,
-//! stopping one, resetting the settings. One is open at a time; it covers the window until it is answered, and goes
+//! stopping one, deleting a profile, resetting the settings. One is open at a time; it covers the window until it is answered, and goes
 //! away by itself when what it is about is over (the render ended while the user read the question).
 
 use iced::Task;
@@ -33,6 +33,7 @@ impl FlightReplay {
                 matches!(&self.render, RenderState::Running(running) if !running.cancelling)
             }
             Confirmation::StopInstall => self.is_installing(),
+            Confirmation::DeleteProfile => self.reading.profile.is_some(),
             Confirmation::ResetAll => !self.is_rendering(),
         }
     }
@@ -59,6 +60,7 @@ impl FlightReplay {
                 Task::none()
             }
             Confirmation::StopInstall => self.cancel_install(),
+            Confirmation::DeleteProfile => self.delete_profile(),
             Confirmation::ResetAll => self.reset_all(),
         }
     }

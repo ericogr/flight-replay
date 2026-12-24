@@ -212,6 +212,11 @@ The SRT data have their step whenever there is an `.srt` file. **Read the OSD** 
    again before you go on. What was marked is kept for the next video of the same size: check the values on the
    picture, and read it.
 
+If you fly with more than one OSD, keep a **profile** for each, at the top of the step. There is always the one called
+Default. Type a name and choose **New, empty** (it keeps the characters learned, not the positions) or **Copy this
+one**. What you mark is saved in the profile in use as you mark it, and the one used last is offered the next time. The
+profiles are files beside the settings, and belong to videos of one size.
+
 The program reads what it is sure of and leaves the rest empty. It is only as good as what you type: compare a few
 values with the picture before trusting them. This was tried on recordings of one Ascent only.
 

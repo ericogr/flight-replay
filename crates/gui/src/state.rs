@@ -371,6 +371,8 @@ pub enum Confirmation {
     StopRender,
     /// The user asked to stop the install of FFmpeg.
     StopInstall,
+    /// The user asked to delete the profile of the marks on the picture that is in use.
+    DeleteProfile,
     /// The user asked to bring every setting back to the default.
     ResetAll,
 }

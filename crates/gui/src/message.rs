@@ -156,6 +156,13 @@ pub enum ReadingMessage {
     NewLayout,
     RemoveLayout,
     Forget,
+    /// Use the profile with this name, or the default one.
+    Profile(Option<String>),
+    ProfileName(String),
+    /// Make a profile with the name typed, with the marks of the one in use or with none.
+    NewProfile {
+        copy: bool,
+    },
     Rate(u32),
     Start,
     Cancel,

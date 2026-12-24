@@ -2694,3 +2694,67 @@ fn a_render_shows_how_far_it_is_and_can_be_stopped_where_it_was_started() {
         [Message::Ask(Confirmation::StopRender)]
     ));
 }
+
+#[test]
+fn each_profile_keeps_its_own_marks_and_the_last_one_is_offered_again() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    let on = |message| Message::Reading(message);
+    let marks = |app: &Harness| -> usize {
+        let setup = app.app.reading.setup.as_ref().expect("a setup");
+        setup.segments[0].fields.len()
+    };
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video.clone()]));
+    app.send(on(ReadingMessage::Open));
+    mark_the_throttle(&mut app);
+    assert!(app.clicks("New, empty").is_empty(), "it needs a name");
+
+    // An empty one has no marks, and knows the characters that the other learned.
+    app.send(on(ReadingMessage::ProfileName("Wing".into())));
+    app.click("New, empty");
+    assert_eq!(app.app.reading.profile.as_deref(), Some("Wing"));
+    assert_eq!(marks(&app), 0);
+    let setup = app.app.reading.setup.as_ref().expect("a setup");
+    assert!(!setup.osd_models.is_empty());
+    app.send(on(ReadingMessage::ProfileName("wing".into())));
+    assert!(app.shows("There is a profile with this name already."));
+
+    // What is marked in one does not touch the other, and a copy starts with the marks of its original.
+    app.send(on(ReadingMessage::Profile(None)));
+    assert_eq!(marks(&app), 1);
+    app.send(on(ReadingMessage::ProfileName("Drone".into())));
+    app.click("Copy this one");
+    assert_eq!(marks(&app), 1);
+    app.send(on(ReadingMessage::Forget));
+    app.send(on(ReadingMessage::Profile(None)));
+    assert_eq!(marks(&app), 1);
+    assert_eq!(app.app.reading.profiles, ["Drone", "Wing"]);
+
+    // A video read with one profile is read again with another.
+    app.click("Read the video and continue");
+    assert_eq!(app.app.step, Step::Sound);
+    app.click("Back");
+    app.send(on(ReadingMessage::Profile(Some("Wing".into()))));
+    assert!(app.clicks("4  Motor sound").is_empty());
+    mark_the_throttle(&mut app);
+    app.snapshot("picture-profiles");
+
+    app.restart();
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video]));
+    app.click("Next");
+    assert_eq!(app.app.reading.profile.as_deref(), Some("Wing"));
+    assert_eq!(marks(&app), 1);
+
+    // Deleting asks first, and goes back to the default one.
+    app.click("Delete…");
+    assert!(app.shows("Delete the profile \"Wing\"?"));
+    app.click("Delete it");
+    assert_eq!(app.app.reading.profile, None);
+    assert_eq!(app.app.reading.profiles, ["Drone"]);
+    assert_eq!(marks(&app), 1);
+    assert!(!app.shows("Delete…"));
+}

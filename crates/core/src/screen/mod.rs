@@ -11,6 +11,7 @@ mod field;
 mod grid;
 mod models;
 mod picture;
+mod profiles;
 mod reader;
 mod setup;
 
@@ -21,6 +22,7 @@ pub use field::{
 pub use grid::{CellRect, Grid, PixelRect};
 pub use models::{Models, TeachError};
 pub use picture::Gray;
+pub use profiles::{DEFAULT_PROFILE, Profiles, profile_name, same_profile};
 pub use reader::{
     FieldCoverage, Lost, PICTURE_SOURCE, ReadError, ReadOptions, Reading, cache_file, load_cache,
     read_video, save_cache,

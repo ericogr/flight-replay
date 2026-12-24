@@ -5,6 +5,7 @@
 //! dimmed and cannot be clicked until the question is answered; a click on the dimmed part, or Escape, answers no,
 //! and Enter answers yes.
 
+use flight_replay_core::screen::DEFAULT_PROFILE;
 use iced::widget::{
     button, center, column, container, mouse_area, opaque, row, space, stack, text,
 };
@@ -20,7 +21,7 @@ const WIDTH: f32 = 480.0;
 
 /// What a question says: its title, what it explains, and the words of its two buttons (no, then yes).
 struct Wording {
-    title: &'static str,
+    title: String,
     lines: Vec<&'static str>,
     keep: &'static str,
     go: &'static str,
@@ -80,14 +81,14 @@ fn wording(app: &FlightReplay, question: Confirmation) -> Wording {
                 lines.push("The video is being read from the picture. Closing stops it.");
             }
             Wording {
-                title: "Close Flight Replay?",
+                title: "Close Flight Replay?".to_owned(),
                 lines,
                 keep: "Keep working",
                 go: "Stop and close",
             }
         }
         Confirmation::StopRender => Wording {
-            title: "Stop the render?",
+            title: "Stop the render?".to_owned(),
             lines: if queue {
                 vec![
                     "The video it was writing is deleted.",
@@ -100,15 +101,26 @@ fn wording(app: &FlightReplay, question: Confirmation) -> Wording {
             go: "Stop the render",
         },
         Confirmation::StopInstall => Wording {
-            title: "Stop the install of FFmpeg?",
+            title: "Stop the install of FFmpeg?".to_owned(),
             lines: vec![
                 "What was downloaded is deleted, and an install started later downloads it all again.",
             ],
             keep: "Keep installing",
             go: "Stop the install",
         },
+        Confirmation::DeleteProfile => Wording {
+            title: format!(
+                "Delete the profile \"{}\"?",
+                app.reading.profile.as_deref().unwrap_or(DEFAULT_PROFILE)
+            ),
+            lines: vec![
+                "The values marked in it, and the characters it learned, are forgotten. This cannot be undone.",
+            ],
+            keep: "Keep the profile",
+            go: "Delete it",
+        },
         Confirmation::ResetAll => Wording {
-            title: "Reset all settings?",
+            title: "Reset all settings?".to_owned(),
             lines: vec![
                 "The FFmpeg folder, the font, the colour scheme, the saved sounds and every choice of the steps are forgotten. This cannot be undone.",
                 "The video and the files that are open stay as they are.",

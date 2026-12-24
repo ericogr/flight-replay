@@ -274,7 +274,7 @@ None open.
 - **Q3.** Yes, the layout can change: usually at the start if at all, rarely in the middle of a flight.
 - **Q4.** Both: models bundled where possible, taught by the user otherwise.
 - **Q5.** The first version reads INAV only from the picture: there is no Betaflight recording of an Ascent to test.
-- **Q6.** Sharing profiles is left for later.
+- **Q6.** Sharing profiles is left for later. One user can keep several, chosen by name: nothing picks one by itself.
 - **Q7.** 7.6V is the VTX, 12.0V the VRX or goggles, 418m the distance from the base to the aircraft.
 - **Q8.** CSV is enough for now; no GPX or KML.
 - **Q9.** 2 rows a second by default when reading the picture; with an `.osd`, one row for each of its screens.

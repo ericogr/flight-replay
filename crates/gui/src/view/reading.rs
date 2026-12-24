@@ -5,10 +5,10 @@
 //! selection is, the layouts, and the reading of the whole video.
 
 use flight_replay_core::display::{clock, clock_tenths};
-use flight_replay_core::screen::{FieldValue, PixelRect, ReadOptions, Setup};
+use flight_replay_core::screen::{DEFAULT_PROFILE, FieldValue, PixelRect, ReadOptions, Setup};
 use flight_replay_core::telemetry::format_reading;
 use iced::widget::canvas::Canvas;
-use iced::widget::{column, container, pick_list, row, slider, stack, text, text_input};
+use iced::widget::{column, container, pick_list, row, slider, space, stack, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::marks::{Backdrop, Marks};
@@ -18,7 +18,7 @@ use super::widgets::{
 use crate::app::FlightReplay;
 use crate::message::{DataMessage, Message, ReadingMessage};
 use crate::reading::{Choice, ReadingScreen, SoundValue, choices, label_of, sound_values};
-use crate::state::Telemetry;
+use crate::state::{Confirmation, Telemetry};
 use crate::wizard::{Context, OsdReading};
 
 /// The widest the frame is shown, in pixels of the window.
@@ -43,6 +43,7 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     if let Some(failure) = &screen.failure {
         items.push(problem(failure.clone()));
     }
+    items.push(section("Profile", profile(screen)));
     if let Some(setup) = &screen.setup {
         items.push(section("What the motor sound follows", reading(app, setup)));
     }
@@ -50,6 +51,58 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
     items.push(section("Selected value", form(screen)));
     items.push(section("Values of this layout", marked(screen, values)));
     page(items).into()
+}
+
+/// A profile in the list, by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProfileChoice(Option<String>);
+
+impl std::fmt::Display for ProfileChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.as_deref().unwrap_or(DEFAULT_PROFILE))
+    }
+}
+
+/// The profile in use, and making another. The marks are saved in it as they are made, so there is no Save.
+fn profile(screen: &ReadingScreen) -> Element<'_, Message> {
+    let choices: Vec<ProfileChoice> = std::iter::once(None)
+        .chain(screen.profiles.iter().cloned().map(Some))
+        .map(ProfileChoice)
+        .collect();
+    let mut line = row![pick_list(
+        choices,
+        Some(ProfileChoice(screen.profile.clone())),
+        |choice| send(ReadingMessage::Profile(choice.0))
+    )]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    // The default one is always there: what is marked in it can be forgotten, below.
+    if screen.profile.is_some() {
+        line = line.push(secondary(
+            "Delete…",
+            Some(Message::Ask(Confirmation::DeleteProfile)),
+        ));
+    }
+    let can_make = screen.new_profile().is_some() && screen.setup.is_some();
+    let make = |copy| can_make.then_some(send(ReadingMessage::NewProfile { copy }));
+    line = line
+        .push(space::horizontal())
+        .push(
+            text_input("Name of a new profile", &screen.profile_name)
+                .on_input(|name| send(ReadingMessage::ProfileName(name)))
+                .width(Length::Fixed(220.0)),
+        )
+        .push(secondary("New, empty", make(false)))
+        .push(secondary("Copy this one", make(true)));
+    let mut items = column![line].spacing(6);
+    if !screen.profile_name.trim().is_empty() && !can_make {
+        items = items.push(hint(if screen.profile_is_taken() {
+            "There is a profile with this name already."
+        } else {
+            "A name has up to 40 letters, digits, spaces, hyphens, underscores or parentheses."
+        }));
+    }
+    items.into()
 }
 
 /// A marked value on the frame shown: where it is, its column, and what it reads.

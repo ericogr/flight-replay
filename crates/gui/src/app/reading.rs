@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flight_replay_core::cancel::CancelToken;
-use flight_replay_core::screen::{Field, Grid, PixelRect, Reading, Setup, cache_file};
+use flight_replay_core::screen::{Field, Grid, PixelRect, Profiles, Reading, Setup, cache_file};
 use iced::Task;
 
 use super::FlightReplay;
@@ -27,11 +27,9 @@ impl FlightReplay {
         Some(self.file.path()?.parent()?.to_path_buf())
     }
 
-    fn setup_path(&self, width: u32, height: u32) -> Option<PathBuf> {
-        Some(
-            self.data_folder()?
-                .join(format!("reading-{width}x{height}.toml")),
-        )
+    /// The profiles of the marks, for videos of this size.
+    fn profiles(&self, width: u32, height: u32) -> Option<Profiles> {
+        Some(Profiles::new(&self.data_folder()?, width, height))
     }
 
     /// Whether the telemetry in use was read from the picture.
@@ -98,6 +96,13 @@ impl FlightReplay {
                 self.edit_setup(Setup::remove_segment);
             }
             ReadingMessage::Forget => self.forget_setup(),
+            ReadingMessage::Profile(profile) => {
+                if profile != self.reading.profile {
+                    return self.use_profile(profile);
+                }
+            }
+            ReadingMessage::ProfileName(name) => self.reading.profile_name = name,
+            ReadingMessage::NewProfile { copy } => self.new_profile(copy),
             ReadingMessage::Rate(rate) => {
                 self.reading.options.rate = f64::from(rate);
                 self.reading.changed = true;
@@ -137,27 +142,103 @@ impl FlightReplay {
         let (width, height) = (info.width, info.height);
         let start = info.duration_s * FIRST_SHOT_SHARE;
         let fits = |s: &Setup| (s.width, s.height) == (width, height);
-        let mut load_error = None;
+        self.reading.failure = None;
+        self.list_profiles(width, height);
         if !self.reading.setup.as_ref().is_some_and(fits) {
-            let kept = self.setup_path(width, height).filter(|path| path.exists());
-            self.reading.setup = match kept.map(|path| Setup::load(&path)) {
-                Some(Ok(setup)) => Some(setup).filter(fits),
-                Some(Err(error)) => {
-                    load_error = Some(format!(
-                        "What was marked before could not be read, and is replaced by what you mark now: {error}"
-                    ));
-                    None
-                }
-                None => None,
-            };
+            let last = self.preferences.reading_profile.clone();
+            self.reading.profile = last.filter(|name| self.reading.profiles.contains(name));
+            self.load_setup(width, height);
         }
         if self.reading.shot.is_none() {
             // The first time with this video: what is marked already comes from another one.
             self.reading.time_s = start;
             self.reading.kept = self.reading.setup.as_ref().is_some_and(Setup::has_fields);
         }
-        self.reading.failure = load_error;
         self.load_shot()
+    }
+
+    fn list_profiles(&mut self, width: u32, height: u32) {
+        self.reading.profiles = self
+            .profiles(width, height)
+            .map(|profiles| profiles.names())
+            .unwrap_or_default();
+    }
+
+    /// Reads the setup of the profile in use. A profile with no file has nothing marked, and gets its setup with the
+    /// next frame.
+    fn load_setup(&mut self, width: u32, height: u32) {
+        let kept = self
+            .profiles(width, height)
+            .map(|profiles| profiles.path(self.reading.profile.as_deref()))
+            .filter(|path| path.exists());
+        self.reading.setup = match kept.map(|path| Setup::load(&path)) {
+            Some(Ok(setup)) => Some(setup).filter(|s| (s.width, s.height) == (width, height)),
+            Some(Err(error)) => {
+                self.reading.failure = Some(format!(
+                    "What was marked before could not be read, and is replaced by what you mark now: {error}"
+                ));
+                None
+            }
+            None => None,
+        };
+    }
+
+    /// Changes to another profile. The one in use is on the disk already: every change is written as it is made.
+    fn use_profile(&mut self, profile: Option<String>) -> Task<Message> {
+        let Some(footage) = &self.footage else {
+            return Task::none();
+        };
+        let (width, height) = (footage.info().width, footage.info().height);
+        self.reading.failure = None;
+        self.take_profile(profile);
+        self.load_setup(width, height);
+        self.reading.kept = self.reading.setup.as_ref().is_some_and(Setup::has_fields);
+        self.reading.changed = true;
+        self.load_shot()
+    }
+
+    /// Makes a profile with the name typed, and uses it.
+    fn new_profile(&mut self, copy: bool) {
+        let (Some(name), Some(setup)) = (self.reading.new_profile(), &mut self.reading.setup)
+        else {
+            return;
+        };
+        if !copy {
+            setup.clear_marks();
+        }
+        let (width, height) = (setup.width, setup.height);
+        self.take_profile(Some(name));
+        self.reading.profile_name.clear();
+        self.save_setup();
+        self.list_profiles(width, height);
+    }
+
+    /// Deletes the profile in use, and goes back to the default one.
+    pub(super) fn delete_profile(&mut self) -> Task<Message> {
+        let (Some(name), Some(setup)) = (&self.reading.profile, &self.reading.setup) else {
+            return Task::none();
+        };
+        let (width, height) = (setup.width, setup.height);
+        let Some(path) = self
+            .profiles(width, height)
+            .map(|profiles| profiles.path(Some(name)))
+        else {
+            return Task::none();
+        };
+        if let Err(error) = std::fs::remove_file(path) {
+            self.reading.failure = Some(format!("The profile could not be deleted: {error}"));
+            return Task::none();
+        }
+        self.list_profiles(width, height);
+        self.use_profile(None)
+    }
+
+    /// The profile in use is this one from now on, and is offered the next time. What was selected was for the other.
+    fn take_profile(&mut self, profile: Option<String>) {
+        self.preferences.reading_profile.clone_from(&profile);
+        self.reading.profile = profile;
+        self.reading.selection = None;
+        self.reading.error = None;
     }
 
     /// Asks for the frame at the time of the slider.
@@ -279,10 +360,10 @@ impl FlightReplay {
         let Some(setup) = &self.reading.setup else {
             return;
         };
-        if let Some(path) = self.setup_path(setup.width, setup.height)
-            && let Err(error) = setup.save(&path)
+        if let Some(profiles) = self.profiles(setup.width, setup.height)
+            && let Err(error) = setup.save(&profiles.path(self.reading.profile.as_deref()))
         {
-            self.reading.error = Some(format!("The setup could not be saved: {error}"));
+            self.reading.failure = Some(format!("The setup could not be saved: {error}"));
         }
     }
 

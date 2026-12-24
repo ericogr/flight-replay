@@ -1071,3 +1071,6 @@ These do not block P0. The defaults are used unless the owner changes them.
   reads the video from that button and goes on by itself, or is skipped; the render and the queue start, show their
   progress and are stopped from there. Checked: `make check` and the GUI pictures. Not checked: real recordings again,
   the real window by hand, Windows and macOS.
+- 2026-12-24: several profiles of the marks on the picture, one file each beside the settings (`screen::profiles`); the
+  file of before is the default one. Checked: `make check` and the GUI pictures. Not checked: the real window by hand,
+  Windows and macOS.
