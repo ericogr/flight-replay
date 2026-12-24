@@ -13,7 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   birds, crickets, the beeps of the ESC, or nothing, with a volume of its own. It is on for existing settings too.
 - A video with the OSD already in the picture and no `.osd` file (a Caddx Ascent, for one) can be read: you mark the
   values on a frame and type what they show, and the telemetry read drives the motor sound. Layouts that change during
-  the flight are marked as separate layouts.
+  the flight are marked as separate layouts. The video is read 5 times a second unless another rate is chosen (1, 2,
+  3, 5 or 8), and the choice is remembered.
 - For a video with no `.osd` file the Input step asks where the OSD is (already in the picture, in an `.osd` file, or
   nowhere), waits for the answer, and the wizard shows only the steps that such a video needs. With the OSD in the picture there is no step
   to draw it, no font to choose and no warning about missing files; **Read the OSD** is a step of its own, which lists

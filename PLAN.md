@@ -1079,3 +1079,6 @@ These do not block P0. The defaults are used unless the owner changes them.
   off. Synthesized, so no audio file or dependency. An idling motor was turned down by the owner as a background.
   Checked: `make check`, the GUI pictures, levels and spectrograms of 24 s samples. Not checked: how it sounds to the
   ear, a real recording, Windows and macOS.
+- 2026-12-24: reading the picture: 5 readings a second by default (1, 2, 3, 5 or 8, remembered), and a throttle that
+  goes up and back between readings is no longer dropped as a misreading. Checked: `make check`. Not checked: the
+  recording in which the owner saw a burst missing.

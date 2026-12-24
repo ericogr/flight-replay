@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flight_replay_core::cancel::CancelToken;
+use flight_replay_core::screen::ReadOptions;
 use flight_replay_core::screen::{Field, Grid, PixelRect, Profiles, Reading, Setup, cache_file};
 use iced::Task;
 
@@ -104,7 +105,7 @@ impl FlightReplay {
             ReadingMessage::ProfileName(name) => self.reading.profile_name = name,
             ReadingMessage::NewProfile { copy } => self.new_profile(copy),
             ReadingMessage::Rate(rate) => {
-                self.reading.options.rate = f64::from(rate);
+                self.preferences.reading_rate = rate;
                 self.reading.changed = true;
             }
             ReadingMessage::Start => return self.start_reading(),
@@ -392,7 +393,9 @@ impl FlightReplay {
         if self.reading.run.is_some() {
             return Task::none();
         }
-        let options = self.reading.options;
+        let options = ReadOptions {
+            rate: f64::from(self.preferences.reading_rate),
+        };
         let cache = self
             .data_folder()
             .map(|folder| cache_file(&folder.join("readings"), &footage, &setup, options));

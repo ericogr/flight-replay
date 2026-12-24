@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::screen::{
-    DEFAULT_PROFILE, FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, ReadOptions, Setup,
-    profile_name, same_profile,
+    DEFAULT_PROFILE, FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, Setup, profile_name,
+    same_profile,
 };
 use flight_replay_core::synth::ColumnSettings;
 use flight_replay_core::telemetry::catalog::{
@@ -230,7 +230,6 @@ pub struct ReadingScreen {
     /// Why the picture, the marks that were kept or the whole video could not be read. It is shown at the top, where
     /// the reading is started, and not with the selection.
     pub failure: Option<String>,
-    pub options: ReadOptions,
     pub run: Option<ReadingRun>,
     /// The number of the reading that is going on: what an earlier one says is ignored.
     pub run_number: u64,

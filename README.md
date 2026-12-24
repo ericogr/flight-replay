@@ -208,10 +208,11 @@ The SRT data have their step whenever there is an `.srt` file. **Read the OSD** 
 3. The program warns of digits it has not seen yet, for the OSD and for the goggles. Go to a moment that shows them and
    add the value again: a digit that was never taught may be left out or read wrong.
 4. If you change the layout during the flight, choose **New layout from this time** and mark the values that moved.
-5. **Read the video and continue**, which stands where Next is on the other steps, reads the whole video and goes on to
-   the next step. **Skip, no motor sound** goes on without reading. If you change what is marked, the video is read
-   again before you go on. What was marked is kept for the next video of the same size: check the values on the
-   picture, and read it.
+5. **Read the video and continue**, which stands where Next is on the other steps, reads the whole video, at the
+   number of readings a second you chose (5 unless you change it; the choice is remembered), and goes on to the next
+   step. **Skip, no motor sound** goes on without reading. If you change what is marked, the video is read again
+   before you go on. What was marked is kept for the next video of the same size: check the values on the picture, and
+   read it.
 
 If you fly with more than one OSD, keep a **profile** for each, at the top of the step. There is always the one called
 Default. Type a name and choose **New, empty** (it keeps the characters learned, not the positions) or **Copy this

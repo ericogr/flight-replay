@@ -9,6 +9,7 @@
 //! settings of the render (see [`flight_replay_core::config`]) follow, so a file written by an older version is still
 //! read.
 
+use flight_replay_core::screen::ReadOptions;
 use std::path::{Path, PathBuf};
 
 use flight_replay_core::config::{self, Settings, SettingsError};
@@ -62,6 +63,8 @@ pub struct Preferences {
     /// The profile of the marks on the picture that was used last, by its name. `None` is the default one, which is also
     /// used for a video of a size that has no profile with this name.
     pub reading_profile: Option<String>,
+    /// Frames read from the picture for each second of video: one of [`ReadOptions::RATES`] (see [`load`]).
+    pub reading_rate: u32,
     /// Show the FFmpeg command on the last step, before the render. Off until the user asks for it.
     pub show_command: bool,
     /// The preview of a step also shows the layers of the other steps (the OSD in the step of the SRT data, the SRT
@@ -89,6 +92,7 @@ impl Default for Preferences {
             last_video_dir: None,
             missing_osd: None,
             reading_profile: None,
+            reading_rate: ReadOptions::DEFAULT_RATE,
             show_command: false,
             show_other_layers: true,
             selected_preset: None,
@@ -122,7 +126,7 @@ struct StoredRef<'a> {
 
 /// Reads the file. When it cannot be used the defaults are given with a message, and the file is kept as `.broken`.
 /// What is read is made to agree with itself: a saved sound that was chosen but is no longer in the file (it was
-/// edited by hand) is not left chosen.
+/// edited by hand) is not left chosen, and a rate that is not offered gives way to the default one.
 pub fn load(path: &Path) -> (Settings, Preferences, Option<String>) {
     let (stored, notice) = config::load_or_default::<Stored>(path);
     let (settings, mut preferences) = (stored.settings, stored.preferences);
@@ -132,6 +136,9 @@ pub fn load(path: &Path) -> (Settings, Preferences, Option<String>) {
         .is_some_and(|name| !settings.presets.contains_key(name))
     {
         preferences.selected_preset = None;
+    }
+    if !ReadOptions::RATES.contains(&preferences.reading_rate) {
+        preferences.reading_rate = ReadOptions::DEFAULT_RATE;
     }
     (settings, preferences, notice)
 }
@@ -171,6 +178,7 @@ mod tests {
             last_video_dir: Some(PathBuf::from("/flights")),
             missing_osd: Some(OsdPlace::Picture),
             reading_profile: Some("Wing".to_owned()),
+            reading_rate: 8,
             show_command: true,
             show_other_layers: false,
             selected_preset: Some("Loud".to_owned()),
@@ -223,6 +231,15 @@ mod tests {
             preferences.show_other_layers,
             "a file without the key shows every layer"
         );
+    }
+
+    #[test]
+    fn a_rate_that_is_not_offered_gives_way_to_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "reading_rate = 0\n").unwrap();
+        let (_, preferences, _) = load(&path);
+        assert_eq!(preferences.reading_rate, ReadOptions::DEFAULT_RATE);
     }
 
     #[test]

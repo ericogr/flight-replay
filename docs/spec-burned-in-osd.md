@@ -88,12 +88,14 @@ video -> FFmpeg (grayscale, sampled) -> grid calibration -> glyph matching -> gl
   a 5). The digits have to be shown by other values on a clear background.
 - **Output:** a `telemetry::Table`, the same that `.osd` decoding gives. The sound, the statistics and the CSV only
   see the table.
-- **Sampling:** 2 readings a second by default, chosen by the user from 1 to 10. Whether the sound needs a higher rate
-  is to be tested.
+- **Sampling:** 5 readings a second by default, chosen by the user among 1, 2, 3, 5 and 8, and remembered. It was 2,
+  which missed a short burst of throttle. A rate need not divide the frame rate of the video: the frame nearest to each
+  instant is taken.
 - **Fonts:** models come with the program for the fonts it can get, and the user teaches an unknown one. The license
   is checked before pictures of the Ascent font are distributed.
 - **Cleaning:** readings under the score threshold are absent, never zero. Values that are impossible for their type,
-  or jump more than the signal can, are dropped.
+  or jump more than the signal can, are dropped. The throttle is the exception to the jumps: it does go up and back
+  between two readings, so it is kept as read.
 - **Cache:** the readings are stored, so the video is not read again when the program is opened.
 
 Everything except the screen goes in `crates/core`. No new program or network use; FFmpeg stays a separate program.

@@ -338,7 +338,7 @@ fn reading<'a>(app: &'a FlightReplay, setup: &'a Setup) -> Element<'a, Message> 
     }
     let rate = pick_list(
         ReadOptions::RATES,
-        Some(screen.options.rate as u32),
+        Some(app.preferences.reading_rate),
         |rate| send(ReadingMessage::Rate(rate)),
     );
     let mut options = row![rate, hint("readings a second")]

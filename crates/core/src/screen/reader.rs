@@ -18,7 +18,7 @@ use crate::cancel::CancelToken;
 use crate::ffmpeg::{DecodeOptions, FfmpegError, FrameReader, Tools};
 use crate::footage::Footage;
 use crate::telemetry::catalog::{
-    KEY_FLIGHT_TIME_S, KEY_GPS_LAT, KEY_GPS_LON, KEY_MAH_USED, KEY_TRIP_DIST_M,
+    KEY_FLIGHT_TIME_S, KEY_GPS_LAT, KEY_GPS_LON, KEY_MAH_USED, KEY_THROTTLE_PCT, KEY_TRIP_DIST_M,
 };
 use crate::telemetry::{Recording, Row, Table, TableError};
 
@@ -28,7 +28,7 @@ pub const PICTURE_SOURCE: &str = "the reading of the picture";
 const LOST_AFTER_S: f64 = 10.0;
 
 /// Changes when the same video and setup can give another reading, so that a stored one is not used.
-const READING_REVISION: u32 = 2;
+const READING_REVISION: u32 = 3;
 
 /// How to read.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,13 +38,17 @@ pub struct ReadOptions {
 }
 
 impl ReadOptions {
-    /// The rates offered, in frames a second.
-    pub const RATES: [u32; 4] = [1, 2, 5, 10];
+    /// The rates offered, in frames a second. An OSD changes some 6 or 7 times a second, so more is of little use.
+    pub const RATES: [u32; 5] = [1, 2, 3, 5, 8];
+    /// The rate used until another is chosen: enough to catch a short burst of throttle.
+    pub const DEFAULT_RATE: u32 = 5;
 }
 
 impl Default for ReadOptions {
     fn default() -> Self {
-        Self { rate: 2.0 }
+        Self {
+            rate: f64::from(Self::DEFAULT_RATE),
+        }
     }
 }
 
@@ -265,8 +269,12 @@ fn least_spike(key: &str) -> f64 {
 }
 
 /// Removes a reading far from the readings before and after it, when those two agree: a value does not leave and
-/// come back in the time between two frames, a misread character does.
+/// come back in the time between two frames, a misread character does. The throttle is left as read: the stick does
+/// go up and back between two readings, and that burst is what the motor sound is made of.
 fn drop_spikes(rows: &mut [Row], key: &str) {
+    if key == KEY_THROTTLE_PCT {
+        return;
+    }
     let seen: Vec<(usize, f64)> = rows
         .iter()
         .enumerate()
@@ -424,6 +432,25 @@ mod tests {
         let mut read = rows(&[50.0, 51.0, 91.0, 52.0, 52.0]);
         drop_spikes(&mut read, "k");
         assert_eq!(kept(&read), [50.0, 51.0, 52.0, 52.0]);
+    }
+
+    #[test]
+    fn a_short_burst_of_throttle_is_kept() {
+        let values = [30.0, 30.0, 100.0, 31.0, 30.0];
+        let mut read: Vec<Row> = rows(&values);
+        for row in &mut read {
+            row.numbers = row
+                .numbers
+                .values()
+                .map(|&v| (KEY_THROTTLE_PCT.to_owned(), v))
+                .collect();
+        }
+        drop_spikes(&mut read, KEY_THROTTLE_PCT);
+        let throttle: Vec<f64> = read
+            .iter()
+            .filter_map(|r| r.numbers.get(KEY_THROTTLE_PCT).copied())
+            .collect();
+        assert_eq!(throttle, values);
     }
 
     #[test]
