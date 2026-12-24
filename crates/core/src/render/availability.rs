@@ -73,6 +73,17 @@ impl Availability {
         }
     }
 
+    /// Takes the telemetry read from the picture for the sound, when there is no `.osd` file. The OSD is then
+    /// already in the picture, and nothing is drawn.
+    #[must_use]
+    pub fn with_picture_telemetry(mut self, read: bool) -> Self {
+        if read {
+            self.osd = Some("The OSD is already in the picture.".to_owned());
+            self.sound = None;
+        }
+        self
+    }
+
     /// Names the videos of a flight that lack an `.osd` file and the videos that lack an `.srt` file, so that the
     /// reasons say which ones. A list that is empty changes nothing: the reason stays the general one. The videos
     /// without an `.osd` are named when the `.osd` given to [`Availability::new`] is `None`, which is what a flight
@@ -147,6 +158,13 @@ mod tests {
             make_sound: true,
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn telemetry_read_from_the_picture_allows_the_sound_and_not_the_drawing() {
+        let availability = Availability::new(None, true, false).with_picture_telemetry(true);
+        let restricted = availability.restrict(&wanted());
+        assert!(restricted.make_sound && !restricted.draw_osd);
     }
 
     #[test]

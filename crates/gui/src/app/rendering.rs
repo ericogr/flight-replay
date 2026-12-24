@@ -29,6 +29,11 @@ impl FlightReplay {
         // Only what the files allow: the rest is left out of the render, and the steps say why.
         let settings = self.availability().restrict(&self.settings);
         build_plan(&PlanInputs {
+            picture_telemetry: self
+                .telemetry
+                .as_ref()
+                .filter(|_| self.telemetry_from_picture())
+                .map(|t| &*t.recording),
             footage: Footage::clone(footage),
             osd: self.osd.as_ref().map(|o| &*o.file),
             osd_parts: self.osd.as_ref().map_or(&[], |o| o.parts.as_slice()),

@@ -2,8 +2,7 @@
 // Copyright (C) 2026 EricoGR
 
 use std::io::Read;
-use std::process::{Child, ChildStderr, ChildStdout};
-use std::sync::mpsc::Sender;
+use std::process::{Child, ChildStderr};
 use std::thread::{self, JoinHandle};
 
 /// Stops a program, and on Windows the programs it started.
@@ -45,29 +44,6 @@ pub(crate) fn collect_stderr(mut stderr: ChildStderr) -> JoinHandle<String> {
             }
         }
         String::from_utf8_lossy(&kept).trim().to_owned()
-    })
-}
-
-/// Reads the `-progress` lines of a program and sends one snapshot per block to `sender`.
-pub(crate) fn read_progress<T, F>(
-    stdout: ChildStdout,
-    sender: Sender<T>,
-    mut parse: F,
-) -> JoinHandle<()>
-where
-    T: Send + 'static,
-    F: FnMut(&str) -> Option<T> + Send + 'static,
-{
-    thread::spawn(move || {
-        use std::io::{BufRead, BufReader};
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let Some(update) = parse(&line) else {
-                continue;
-            };
-            if sender.send(update).is_err() {
-                break;
-            }
-        }
     })
 }
 

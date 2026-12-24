@@ -134,8 +134,23 @@ pub fn picture_controls<'a>(app: &'a FlightReplay, what: &str) -> Element<'a, Me
     .into()
 }
 
+/// The box of the delay of the telemetry.
+fn delay(app: &FlightReplay) -> Element<'_, Message> {
+    labeled(
+        "Delay of the OSD (seconds)",
+        number_input("0", &app.preferences.sync.offset, |t| {
+            Message::Sync(SyncEdit::Offset(t))
+        }),
+    )
+    .into()
+}
+
 /// How the OSD is timed against the video.
 pub fn sync_block(app: &FlightReplay) -> Element<'_, Message> {
+    if app.telemetry_from_picture() {
+        // Read frame by frame, its times are those of the video: there is only a delay to choose.
+        return section("Timing of the telemetry", column![delay(app)]);
+    }
     let mut items = column![labeled(
         "Speed of the OSD",
         pick_list(ScaleChoice::ALL, Some(app.preferences.sync.choice), |c| {
@@ -151,12 +166,7 @@ pub fn sync_block(app: &FlightReplay) -> Element<'_, Message> {
             }),
         ));
     }
-    items = items.push(labeled(
-        "Delay of the OSD (seconds)",
-        number_input("0", &app.preferences.sync.offset, |t| {
-            Message::Sync(SyncEdit::Offset(t))
-        }),
-    ));
+    items = items.push(delay(app));
     match app.timeline() {
         Some(timeline) => {
             let scales: Vec<String> = timeline

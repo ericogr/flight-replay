@@ -10,19 +10,24 @@ use flight_replay_core::cancel::CancelToken;
 use flight_replay_core::ffmpeg::install::{Build, install_here};
 use flight_replay_core::ffmpeg::{self, Tools};
 use flight_replay_core::font::{BundledFont, FontSheet, OsdFont};
-use flight_replay_core::footage::VideoPart;
+use flight_replay_core::footage::{Footage, VideoPart};
 use flight_replay_core::osd::{OsdFile, join};
 use flight_replay_core::paths::{file_name, parent_folder};
 use flight_replay_core::render::{self, FlightDefaults, LeftOut, RenderError, RenderPlan, Skipped};
+use flight_replay_core::screen::{Gray, ReadOptions, Setup, load_cache, read_video, save_cache};
 use flight_replay_core::srt::SrtFile;
 use flight_replay_core::synth::{SignalSet, SoundSettings, render_preview};
-use flight_replay_core::telemetry::{LoadOptions, Profile, Recording};
+use flight_replay_core::telemetry::{CsvOptions, Profile, Recording, save_csv};
 use flight_replay_core::timeline::Timeline;
 use iced::Task;
 use iced::futures::channel::mpsc::UnboundedSender;
+use iced::widget::image::Handle;
 
-use crate::message::{InstallMessage, Message, RenderFailure, RenderMessage};
+use crate::message::{
+    DataMessage, InstallMessage, Message, ReadingMessage, RenderFailure, RenderMessage,
+};
 use crate::preview::{self, PreviewRequest};
+use crate::reading::Shot;
 use crate::state::{
     FileKind, FolderQueue, FontSource, LoadedFont, LoadedOsd, LoadedSrt, Placing, QueueItem,
 };
@@ -163,7 +168,7 @@ pub fn load_bundled_font(generation: u64, font: &'static BundledFont) -> Task<Me
 pub fn decode_telemetry(generation: u64, osd: Arc<OsdFile>) -> Task<Message> {
     Task::perform(
         job(move || {
-            Recording::decode(&osd, LoadOptions::default())
+            Recording::decode(&osd)
                 .map(Arc::new)
                 .map_err(|e| e.to_string())
         }),
@@ -253,21 +258,119 @@ pub fn pick_folder(title: &'static str, then: fn(Option<PathBuf>) -> Message) ->
     )
 }
 
-/// Asks the user where to save the output.
-pub fn pick_output(suggested: PathBuf) -> Task<Message> {
+/// Asks where to save a file, offering the folder and the name of `suggested`.
+fn pick_save(
+    title: &'static str,
+    (kind, extension): (&'static str, &'static str),
+    suggested: PathBuf,
+    then: fn(Option<PathBuf>) -> Message,
+) -> Task<Message> {
     ask_path(
         move || {
             let mut dialog = rfd::AsyncFileDialog::new()
-                .set_title("Save the video as")
-                .add_filter("MP4 video", &["mp4"]);
-            if let Some(dir) = parent_folder(&suggested) {
-                dialog = dialog.set_directory(dir);
+                .set_title(title)
+                .add_filter(kind, &[extension]);
+            if let Some(folder) = parent_folder(&suggested) {
+                dialog = dialog.set_directory(folder);
             }
             if let Some(name) = suggested.file_name() {
                 dialog = dialog.set_file_name(name.to_string_lossy());
             }
             dialog.save_file()
         },
+        then,
+    )
+}
+
+/// Asks the user where to save the flight data.
+pub fn pick_csv(suggested: PathBuf) -> Task<Message> {
+    pick_save(
+        "Save the flight data as",
+        ("CSV", "csv"),
+        suggested,
+        |path| Message::Data(DataMessage::ExportTo(path)),
+    )
+}
+
+/// Writes the flight data as CSV.
+pub fn export_csv(recording: Arc<Recording>, options: CsvOptions, path: PathBuf) -> Task<Message> {
+    Task::perform(
+        job(move || {
+            save_csv(&recording.table, options, &path).map_err(|e| e.to_string())?;
+            Ok(path)
+        }),
+        |result| Message::Data(DataMessage::Exported(result)),
+    )
+}
+
+/// Decodes the frame of the video at this time, for the screen that reads the picture.
+pub fn load_shot(
+    tools: Arc<Tools>,
+    footage: Arc<Footage>,
+    time_s: f64,
+    number: u64,
+) -> Task<Message> {
+    Task::perform(
+        job(move || {
+            let frame = preview::decode_frame(&tools, &footage, time_s)?;
+            let (width, height) = frame.dimensions();
+            let rgba = frame.into_raw();
+            Ok(Shot {
+                time_s,
+                gray: Arc::new(Gray::from_rgba(width, height, &rgba)),
+                handle: Handle::from_rgba(width, height, rgba),
+            })
+        }),
+        move |result| Message::Reading(ReadingMessage::Shot(number, result)),
+    )
+}
+
+/// Reads the whole video, or takes the reading stored in `cache`, and reports how far it has come.
+pub fn read_picture(
+    number: u64,
+    tools: Arc<Tools>,
+    footage: Arc<Footage>,
+    setup: Setup,
+    options: ReadOptions,
+    cache: Option<PathBuf>,
+    cancel: CancelToken,
+) -> Task<Message> {
+    stream_from_thread(
+        move |sender| {
+            let stored = cache.as_deref().and_then(load_cache);
+            let result = if let Some(reading) = stored {
+                Ok(reading)
+            } else {
+                let mut told = 0.0;
+                read_video(&tools, &footage, &setup, options, &cancel, &mut |share| {
+                    // One message for each step of the bar, not one for each frame.
+                    if share - told >= 0.01 {
+                        told = share;
+                        let _ = sender.unbounded_send(ReadingMessage::Progress(number, share));
+                    }
+                })
+                .inspect(|reading| {
+                    if let Some(path) = &cache
+                        && let Err(error) = save_cache(path, reading)
+                    {
+                        tracing::warn!(%error, "could not store the reading of the picture");
+                    }
+                })
+                .map_err(|e| e.to_string())
+            };
+            let _ = sender.unbounded_send(ReadingMessage::Done(number, result.map(Arc::new)));
+        },
+        move || ReadingMessage::Done(number, Err(PANICKED.to_owned())),
+    )
+    .map(Message::Reading)
+}
+
+/// Asks the user where to save the output.
+pub fn pick_output(suggested: PathBuf) -> Task<Message> {
+    pick_save(
+        "Save the video as",
+        ("MP4 video", "mp4"),
+        suggested,
         Message::OutputChosen,
     )
 }

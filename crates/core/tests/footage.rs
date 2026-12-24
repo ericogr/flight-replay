@@ -63,6 +63,7 @@ fn plan(footage: Footage, output: PathBuf) -> RenderPlan {
         footage,
         osd: Some(joined.file),
         osd_parts: joined.parts,
+        picture_telemetry: None,
         osd_layer: None,
         srt_layer: None,
         chroma_key: None,

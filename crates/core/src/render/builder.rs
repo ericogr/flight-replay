@@ -17,6 +17,7 @@ use crate::font::OsdFont;
 use crate::footage::Footage;
 use crate::osd::{JoinPart, OsdFile};
 use crate::srt::SrtFile;
+use crate::telemetry::Recording;
 use crate::timeline::SyncOptions;
 
 /// What a plan is made from.
@@ -27,6 +28,8 @@ pub struct PlanInputs<'a> {
     pub osd: Option<&'a OsdFile>,
     /// Where each `.osd` file sits in the recording, and what it is called. Empty without a recording.
     pub osd_parts: &'a [JoinPart],
+    /// The telemetry read from the picture, used for the sound when there is no `.osd` file.
+    pub picture_telemetry: Option<&'a Recording>,
     /// The subtitles, on the timeline of the whole video (see [`crate::srt::SrtFile::join`] for several files).
     pub srt: Option<&'a SrtFile>,
     /// The OSD font.
@@ -117,6 +120,9 @@ pub fn build_plan(inputs: &PlanInputs<'_>) -> Result<RenderPlan, Vec<String>> {
             Vec::new()
         },
         osd,
+        picture_telemetry: (settings.make_sound && inputs.osd.is_none())
+            .then(|| inputs.picture_telemetry.cloned())
+            .flatten(),
         osd_layer,
         srt_layer,
         chroma_key: (output.chroma_key && draws).then_some(output.chroma_key_color),
@@ -180,6 +186,7 @@ mod tests {
             footage: Footage::single("a.mp4".into(), info()),
             osd: None,
             osd_parts: &[],
+            picture_telemetry: None,
             srt: None,
             font: None,
             settings,

@@ -312,8 +312,8 @@ fn verify(file: &OsdFile, original: &[Frame], changed: &[Frame], mover: &GpsMove
     };
     let mut positions = 0;
     for (before, after) in original.iter().zip(changed) {
-        let (a, _) = decoder.decode(file, before);
-        let (b, _) = decoder.decode(file, after);
+        let a = decoder.decode(file, before);
+        let b = decoder.decode(file, after);
         ensure!(
             a.len() == b.len() && a.keys().all(|key| b.contains(key)),
             "the set of readings changed at {} ms",

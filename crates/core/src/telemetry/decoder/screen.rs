@@ -117,7 +117,7 @@ mod tests {
         speed.extend(cells("/72"));
         speed.push(inav::UNIT_KMH);
         let file = file_with(&[(1, 11, &cells("--- STATS ---")), (2, 11, &speed)]);
-        let (sample, _) = Decoder::new(Options::default()).decode(&file, &file.frames[0]);
+        let sample = Decoder::new(Options::default()).decode(&file, &file.frames[0]);
         assert!(sample.is_empty(), "{sample:?}");
     }
 }

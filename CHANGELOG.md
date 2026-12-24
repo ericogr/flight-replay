@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A video with the OSD already in the picture and no `.osd` file (a Caddx Ascent, for one) can be read: you mark the
+  values on a frame and type what they show, and the telemetry read drives the motor sound. Layouts that change during
+  the flight are marked as separate layouts.
+- **Flight data**: statistics, graphs, the GPS track and a CSV export, from an `.osd` file or from the picture, with no
+  render. The GPS positions can be left out of the CSV.
+
+### Fixed
+
+- The flight mode and the status messages of an `.osd` file were never read by the application: the line under the
+  picture of the sound step did not show them. They are read now, and are in the flight data and in the CSV.
+- A value of a burned-in OSD with a box of the goggles behind it could be read as the same wrong number for the whole
+  video. Such cells are now read with what was learned on clear ones, and left out when in doubt.
+- A GPS position was shown with three decimals on the screens. It is shown with all of them.
+- With the telemetry read from the picture, the sound step spoke only of the `.osd` file and of recording again when a
+  value was missing. It now also says to mark it on the picture.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

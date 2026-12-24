@@ -102,7 +102,7 @@ impl Signal {
 pub enum SignalError {
     /// The recording has no throttle readings, so there is nothing to generate.
     #[error(
-        "{source_name} shows no throttle (column {column}) in any of its {frames} frames, and the motor pitch follows the throttle. In the INAV Configurator, on the OSD tab, turn on \"{element}\" and record again, or name the column to use in the sound settings"
+        "{source_name} shows no throttle (column {column}) in any of its {frames} frames, and the motor pitch follows the throttle. In the INAV Configurator, on the OSD tab, turn on \"{element}\" and record again, or name the column to use in the sound settings. With the OSD in the picture, mark the throttle on it"
     )]
     NoThrottle {
         /// The recording.
@@ -240,7 +240,7 @@ impl SignalSet {
             .collect();
         let mut text = format!("found {}", found.join(", "));
         if !absent.is_empty() {
-            let _ = write!(text, "; not in the .osd: {}", absent.join(", "));
+            let _ = write!(text, "; not in the recording: {}", absent.join(", "));
         }
         text
     }

@@ -6,6 +6,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flight_replay_core::screen::{PixelRect, Reading};
+
 use flight_replay_core::ffmpeg::install::Progress;
 use flight_replay_core::ffmpeg::{EncoderInfo, Tools};
 use flight_replay_core::font::BundledFont;
@@ -17,6 +19,7 @@ use flight_replay_core::telemetry::Recording;
 use iced::Point;
 
 use crate::preferences::ThemeChoice;
+use crate::reading::{Choice, Shot};
 use crate::sound_params::Param;
 use crate::state::{
     Confirmation, FileKind, FolderQueue, LoadedFont, LoadedOsd, LoadedSrt, Placing, ScaleChoice,
@@ -121,6 +124,43 @@ pub enum InstallMessage {
     Done(Result<(), String>),
 }
 
+/// What happens on the screen of the flight data.
+#[derive(Debug, Clone)]
+pub enum DataMessage {
+    Open,
+    Signal(String),
+    WithoutGps(bool),
+    Export,
+    ExportTo(Option<PathBuf>),
+    Exported(Result<PathBuf, String>),
+}
+
+/// What happens on the screen that reads the picture. A number says which request an answer is for.
+#[derive(Debug, Clone)]
+pub enum ReadingMessage {
+    Open,
+    Time(f64),
+    TimeReleased,
+    Shot(u64, Result<Shot, String>),
+    /// A click or a drag on the picture, in pixels of the video.
+    Selected(PixelRect),
+    /// Cells more (or fewer) on the left and on the right of the selection.
+    Resize(i32, i32),
+    Choice(Choice),
+    CustomName(String),
+    Typed(String),
+    Add,
+    Remove(String),
+    NewLayout,
+    RemoveLayout,
+    Forget,
+    Rate(u32),
+    Start,
+    Cancel,
+    Progress(u64, f32),
+    Done(u64, Result<Arc<Reading>, String>),
+}
+
 /// A message of the application.
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -138,6 +178,12 @@ pub enum Message {
     /// What a dialog of the system answered: it is closed now. It holds the message that says what was chosen, which is
     /// handled as if it had arrived by itself. Every dialog is asked for through `tasks`, which wraps the answer.
     Dialog(Box<Message>),
+    /// The screen of the flight data.
+    Data(DataMessage),
+    /// The screen that reads the picture, and the reading.
+    Reading(ReadingMessage),
+    /// Back from one of those screens to the step.
+    ClosePanel,
     OpenSettings,
     CloseSettings,
     /// Download and install FFmpeg, because the user asked for it.

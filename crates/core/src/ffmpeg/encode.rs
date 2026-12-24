@@ -11,11 +11,9 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 
-use super::process::{collect_stderr, kill_tree, read_progress};
-use super::progress::{Progress, parse_progress_line};
+use super::process::{collect_stderr, kill_tree};
 use super::tools::command;
 use super::{FfmpegError, Tools};
 use crate::paths::parent_folder;
@@ -160,15 +158,7 @@ impl EncodeJob {
         let mut args: Vec<OsString> = Vec::new();
         push_all(
             &mut args,
-            [
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostats",
-                "-y",
-                "-progress",
-                "pipe:1",
-            ],
+            ["-hide_banner", "-loglevel", "error", "-nostats", "-y"],
         );
 
         match &self.video {
@@ -286,8 +276,6 @@ pub struct EncodeProcess {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     stderr: Option<JoinHandle<String>>,
-    progress_thread: Option<JoinHandle<()>>,
-    progress: Receiver<Progress>,
     partial: PathBuf,
     output: PathBuf,
     /// The list of the videos that are copied one after the other, removed when the encode ends.
@@ -316,7 +304,7 @@ impl EncodeProcess {
             } else {
                 Stdio::null()
             })
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .stderr(Stdio::piped());
         let mut child = match command.spawn() {
             Ok(child) => child,
@@ -328,20 +316,10 @@ impl EncodeProcess {
 
         let stdin = child.stdin.take();
         let stderr = child.stderr.take().map(collect_stderr);
-        let (sender, progress) = mpsc::channel();
-        let mut current = Progress::default();
-        let progress_thread = child.stdout.take().map(|stdout| {
-            read_progress(stdout, sender, move |line| {
-                parse_progress_line(line, &mut current)
-            })
-        });
-
         Ok(Self {
             child: Some(child),
             stdin,
             stderr,
-            progress_thread,
-            progress,
             partial,
             output: job.output.clone(),
             list,
@@ -364,12 +342,6 @@ impl EncodeProcess {
         }
     }
 
-    /// Snapshots of the encode's progress. The channel closes when FFmpeg exits.
-    #[must_use]
-    pub fn progress(&self) -> &Receiver<Progress> {
-        &self.progress
-    }
-
     /// Closes the input, waits for FFmpeg and moves the output into place.
     pub fn finish(mut self) -> Result<PathBuf, FfmpegError> {
         drop(self.stdin.take());
@@ -378,7 +350,6 @@ impl EncodeProcess {
         };
         let status = child.wait()?;
         let stderr = self.join_stderr();
-        self.join_progress();
         remove_list(self.list.as_deref());
 
         if status.success() {
@@ -407,7 +378,6 @@ impl EncodeProcess {
             }
             None => String::new(),
         };
-        self.join_progress();
         remove_list(self.list.as_deref());
         let _ = fs::remove_file(&self.partial);
         FfmpegError::Failed {
@@ -423,7 +393,6 @@ impl EncodeProcess {
             let _ = child.wait();
         }
         let _ = self.join_stderr();
-        self.join_progress();
         remove_list(self.list.as_deref());
         let _ = fs::remove_file(&self.partial);
     }
@@ -433,12 +402,6 @@ impl EncodeProcess {
             .take()
             .map(|h| h.join().unwrap_or_default())
             .unwrap_or_default()
-    }
-
-    fn join_progress(&mut self) {
-        if let Some(handle) = self.progress_thread.take() {
-            let _ = handle.join();
-        }
     }
 }
 

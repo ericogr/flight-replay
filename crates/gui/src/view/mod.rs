@@ -4,10 +4,14 @@
 //! The views: the frame of the wizard and one module per step.
 
 mod confirm;
+mod data;
 pub mod input;
+mod marks;
 mod output;
 mod overlay;
+mod plot;
 mod preview_view;
+mod reading;
 mod render;
 mod settings;
 pub mod sound;
@@ -18,8 +22,8 @@ pub mod widgets;
 use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{Element, Length};
 
-use crate::app::FlightReplay;
-use crate::message::Message;
+use crate::app::{FlightReplay, Panel};
+use crate::message::{DataMessage, Message};
 use crate::wizard::{self, Context, Step};
 
 /// The whole window.
@@ -43,6 +47,11 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
 
     let body: Element<'_, Message> = if app.settings_screen.open {
         settings::view(app)
+    } else if let Some(panel) = app.panel {
+        match panel {
+            Panel::Data => data::view(app),
+            Panel::Reading => reading::view(app),
+        }
     } else {
         match app.step {
             Step::Welcome => welcome::view(app),
@@ -86,11 +95,23 @@ fn title_bar(app: &FlightReplay) -> Element<'_, Message> {
         } else {
             button::secondary
         });
+    let data = button(text("Flight data").size(14))
+        .on_press_maybe(
+            (app.telemetry.is_some() && !app.settings_screen.open && !app.is_rendering())
+                .then_some(Message::Data(DataMessage::Open)),
+        )
+        .style(if app.panel == Some(Panel::Data) {
+            button::primary
+        } else {
+            button::secondary
+        });
     row![
         text(flight_replay_core::APP_NAME).size(26),
         space::horizontal(),
+        data,
         settings
     ]
+    .spacing(8)
     .align_y(iced::Alignment::Center)
     .into()
 }
@@ -100,6 +121,7 @@ fn step_bar<'a>(app: &'a FlightReplay, ctx: &Context) -> Element<'a, Message> {
     for step in Step::ALL {
         // The steps wait while the settings are open: the way back is the Close button.
         let reachable = !app.settings_screen.open
+            && app.panel.is_none()
             && !app.is_rendering()
             && wizard::can_go_to(app.step, step, ctx);
         let label = text(format!("{}  {}", step.number(), step.title())).size(14);
@@ -121,6 +143,13 @@ fn footer<'a>(app: &'a FlightReplay, ctx: &Context) -> Element<'a, Message> {
         return row![
             space::horizontal(),
             button(text("Close")).on_press(Message::CloseSettings)
+        ]
+        .into();
+    }
+    if app.panel.is_some() {
+        return row![
+            space::horizontal(),
+            button(text("Close")).on_press(Message::ClosePanel)
         ]
         .into();
     }

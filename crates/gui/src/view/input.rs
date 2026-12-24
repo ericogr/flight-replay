@@ -11,9 +11,9 @@ use flight_replay_core::srt::SrtFile;
 use iced::widget::{Column, column, pick_list, row, text};
 use iced::{Alignment, Element};
 
-use super::widgets::{action, hint, labeled, page, path_text, problem, section};
+use super::widgets::{action, good, hint, labeled, page, path_text, problem, section};
 use crate::app::FlightReplay;
-use crate::message::Message;
+use crate::message::{Message, ReadingMessage};
 use crate::state::{FileKind, FontSource, LoadedFont, LoadedOsd};
 
 pub fn view(app: &FlightReplay) -> Element<'_, Message> {
@@ -171,6 +171,10 @@ fn missing_warning(app: &FlightReplay, kind: FileKind) -> Option<Element<'_, Mes
     if names.is_empty() {
         return None;
     }
+    // The OSD that is read from the picture is in the video already, and the sound follows what was read.
+    if kind == FileKind::Osd && app.telemetry_from_picture() {
+        return None;
+    }
     let what = left_out(app, kind)?;
     Some(problem(format!(
         "There is no {} for {}: {what} will be left out of the render. Choose the file here, or go on without it.",
@@ -261,6 +265,20 @@ fn osd(app: &FlightReplay) -> Element<'_, Message> {
     }
     if let Some(warning) = missing_warning(app, FileKind::Osd) {
         items = items.push(warning);
+    }
+    if app.can_read_picture() {
+        items = items.push(hint(
+            "A video with the OSD already in the picture, such as one of a Caddx Ascent, can be read from the picture for the motor sound and the flight data.",
+        ));
+        items = items.push(action(
+            "Read from the picture…",
+            app.tools()
+                .is_some()
+                .then_some(Message::Reading(ReadingMessage::Open)),
+        ));
+        if app.telemetry_from_picture() {
+            items = items.push(good("The telemetry was read from the picture."));
+        }
     }
     column![items, status(app, FileKind::Osd)].spacing(6).into()
 }

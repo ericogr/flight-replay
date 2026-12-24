@@ -57,6 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         footage: Footage::single(video, info),
         osd_parts: vec![JoinPart::alone(file_name(&osd_path), &osd)],
         osd: Some(osd),
+        picture_telemetry: None,
         osd_layer: Some(OsdLayer {
             font: FontSheet::open(&font.ok_or("--font is required")?)?,
             options: OsdOptions::default(),

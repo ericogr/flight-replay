@@ -14,7 +14,6 @@ mod error;
 pub mod install;
 mod probe;
 mod process;
-mod progress;
 mod tools;
 
 pub use decode::{DecodeOptions, FrameReader};
@@ -22,7 +21,6 @@ pub use encode::{AudioInput, EncodeJob, EncodeProcess, VideoEncoding, VideoInput
 pub use encoders::{Codec, EncoderInfo, candidates, detect, parse_encoder_list};
 pub use error::FfmpegError;
 pub use probe::{VideoInfo, parse_probe_json, probe};
-pub use progress::{Progress, parse_progress_line};
 pub use tools::Tools;
 
 /// Writes a command line for showing to the user: arguments with unusual characters are single-quoted, as a shell

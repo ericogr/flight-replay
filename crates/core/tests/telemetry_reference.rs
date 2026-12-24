@@ -148,7 +148,7 @@ fn the_decoder_reproduces_the_reference_csv() {
     let mut compared = 0usize;
     let mut known_differences = 0usize;
     for (frame_index, frame) in osd.frames.iter().enumerate() {
-        let (sample, _) = decoder.decode(&osd, frame);
+        let sample = decoder.decode(&osd, frame);
         let statistics_screen = is_old_statistics_screen(frame, osd.rows);
         assert_eq!(
             rows[frame_index][0],

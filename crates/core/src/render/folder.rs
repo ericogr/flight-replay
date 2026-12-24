@@ -19,7 +19,7 @@ use crate::osd::{JoinPart, OsdError, OsdFile};
 use crate::paths::file_name;
 use crate::srt::{SrtError, SrtFile};
 use crate::synth::{SignalSet, SoundSettings};
-use crate::telemetry::{LoadOptions, Recording};
+use crate::telemetry::Recording;
 use crate::timeline::SyncOptions;
 
 /// What every video of a folder is rendered with: the settings and the choices, apart from the files.
@@ -170,6 +170,7 @@ pub fn plan_flight(
         _ => Vec::new(),
     };
     let plan = build_plan(&PlanInputs {
+        picture_telemetry: None,
         footage: Footage::single(flight.video.clone(), info),
         osd: osd.as_ref(),
         osd_parts: &osd_parts,
@@ -190,7 +191,7 @@ pub fn plan_flight(
 /// Reads the telemetry of the recording and says why the sound cannot follow it, if it cannot: the recording does
 /// not show the throttle, say.
 fn telemetry_problem(osd: &OsdFile, sound: &SoundSettings, name: &str) -> Option<String> {
-    let recording = match Recording::decode(osd, LoadOptions::default()) {
+    let recording = match Recording::decode(osd) {
         Ok(recording) => recording,
         Err(error) => return Some(format!("The telemetry could not be read: {error}.")),
     };

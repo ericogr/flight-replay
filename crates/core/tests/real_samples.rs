@@ -71,30 +71,31 @@ fn the_srt_of_a_recording_has_data_on_every_cue() {
 }
 
 mod telemetry {
-    use flight_replay_core::telemetry::{LoadOptions, ProbePosition, Recording, probe_at};
+    use flight_replay_core::telemetry::{ProbePosition, Recording, probe_at};
     use flight_replay_core::timeline::{ScaleMode, SyncOptions, Timeline};
 
     use super::samples;
 
-    fn recording(detect_layout: bool) -> Option<Recording> {
+    fn recording() -> Option<Recording> {
         let dir = samples()?;
-        Some(Recording::load(&dir.join("AvatarG0153.osd"), LoadOptions { detect_layout }).unwrap())
+        Some(Recording::load(&dir.join("AvatarG0153.osd")).unwrap())
     }
 
     /// Numbers printed by `motorsound --dry-run -v AvatarG0153.mp4 AvatarG0153.osd` (the Go program).
     #[test]
     fn the_signal_statistics_match_the_go_dry_run() {
-        let Some(recording) = recording(false) else {
+        let Some(recording) = recording() else {
             return;
         };
         assert_eq!(recording.frames, 5372);
         assert_eq!((recording.columns, recording.rows), (53, 20));
-        // The Go program decodes 32 columns here. This decoder reads 25: six of the Go columns (the ground speed,
+        // The Go program decodes 32 columns here. This decoder reads 25 from the icons: six of the Go columns (the ground speed,
         // the power and four raw ones) only ever came from the statistics screen shown after disarming, which this
         // decoder does not read (INAV 7 titles it `--- STATS ---`, which the Go program does not recognise, and then
         // takes its maximum and average for readings of the flight). One more column that the Go program has was
         // already missing before this was changed.
-        assert_eq!(recording.table.header.len(), 25);
+        // The flight mode and the messages, found by their place on the screen, make 27.
+        assert_eq!(recording.table.header.len(), 27);
 
         // column, readings, minimum, maximum, mean. The Go program had 4789 readings, up to 36.70, mean 7.91: the
         // extra 22 are "MAX CURRENT" of the statistics screen.
@@ -155,23 +156,10 @@ mod telemetry {
         }
     }
 
-    #[test]
-    fn the_layout_detection_finds_the_flight_mode_and_the_message_row() {
-        let Some(recording) = recording(true) else {
-            return;
-        };
-        // 25 columns without the layout detection, 27 with it (flight mode and message)
-        assert_eq!(recording.table.header.len(), 27);
-        assert_eq!(
-            recording.layout,
-            "flight mode at 45,16,4; status messages on row 13"
-        );
-    }
-
     /// Frames and values printed by `motorsound probe --at 120,300,600 --time-scale 1.000059` (the Go program).
     #[test]
     fn the_probe_picks_the_same_frames_as_the_go_probe() {
-        let Some(recording) = recording(true) else {
+        let Some(recording) = recording() else {
             return;
         };
         let sync = SyncOptions {
@@ -232,7 +220,7 @@ mod sound {
     use std::process::Command;
 
     use flight_replay_core::synth::{Engine, SignalSet, SoundSettings};
-    use flight_replay_core::telemetry::{LoadOptions, Recording};
+    use flight_replay_core::telemetry::Recording;
     use flight_replay_core::timeline::{ScaleMode, SyncOptions, Timeline};
 
     use super::samples;
@@ -241,8 +229,7 @@ mod sound {
     #[test]
     fn the_signal_report_matches_the_go_dry_run() {
         let Some(dir) = samples() else { return };
-        let recording =
-            Recording::load(&dir.join("AvatarG0153.osd"), LoadOptions::default()).unwrap();
+        let recording = Recording::load(&dir.join("AvatarG0153.osd")).unwrap();
         let signals = SignalSet::collect(
             &recording.table,
             &SoundSettings::default(),
@@ -254,7 +241,7 @@ mod sound {
         // `the_signal_statistics_match_the_go_dry_run`). This decoder has none, so the wind has nothing to follow.
         assert_eq!(
             signals.describe(),
-            "found throttle, current, cell_voltage; not in the .osd: air_speed, gps_speed, gforce, roll, pitch"
+            "found throttle, current, cell_voltage; not in the recording: air_speed, gps_speed, gforce, roll, pitch"
         );
         assert_eq!(
             signals.warnings,
@@ -315,8 +302,7 @@ mod sound {
             .map(|b| i16::from_le_bytes(*b))
             .collect();
 
-        let recording =
-            Recording::load(&dir.join("AvatarG0153.osd"), LoadOptions::default()).unwrap();
+        let recording = Recording::load(&dir.join("AvatarG0153.osd")).unwrap();
         let mut settings = SoundSettings::default();
         settings.wind.gain = 0.0;
         let signals = SignalSet::collect(

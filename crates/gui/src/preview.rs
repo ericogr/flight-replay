@@ -71,7 +71,11 @@ pub struct PreviewResult {
 pub fn make(request: &PreviewRequest) -> Result<PreviewResult, String> {
     let base = match &request.base {
         Some((time, frame)) if (*time - request.time_s).abs() < 1e-9 => Arc::clone(frame),
-        _ => Arc::new(decode_frame(request)?),
+        _ => Arc::new(decode_frame(
+            &request.scene.tools,
+            &request.scene.footage,
+            request.time_s,
+        )?),
     };
 
     let mut canvas = (*base).clone();
@@ -166,14 +170,14 @@ fn shrink_offsets(options: &OsdOptions, factor: f64) -> OsdOptions {
     }
 }
 
-fn decode_frame(request: &PreviewRequest) -> Result<RgbaImage, String> {
-    let scene = &request.scene;
-    let info = scene.footage.info();
+/// The frame of the videos at `time_s`, as large as the video.
+pub fn decode_frame(tools: &Tools, footage: &Footage, time_s: f64) -> Result<RgbaImage, String> {
+    let info = footage.info();
     // The frame is in one of the videos, and is read at the time it has in that one.
-    let (part, start_s) = scene.footage.locate(request.time_s);
+    let (part, start_s) = footage.locate(time_s);
     let mut reader = FrameReader::open(
-        &scene.tools,
-        scene.footage.path(part),
+        tools,
+        footage.path(part),
         &DecodeOptions {
             width: info.width,
             height: info.height,

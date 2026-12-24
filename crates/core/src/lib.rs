@@ -22,6 +22,7 @@ pub mod osd;
 pub mod overlay;
 pub mod paths;
 pub mod render;
+pub mod screen;
 pub mod srt;
 pub mod synth;
 pub mod telemetry;

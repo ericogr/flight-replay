@@ -22,7 +22,8 @@ draw), it goes in the core, where a command line can use it too.
 | `font` | OSD font sheets: the layouts they come in, and the glyphs at the size of the video, or made smaller for a picture that is smaller than the video (the previews), with the cells kept exactly in proportion. An `OsdFont` is one sheet (a file) or several (a font that comes with the program, compiled in from `assets/osd-fonts/`), and the sheet nearest to the video is the one drawn. |
 | `srt` | The SRT file the goggles record, and the data in each line. |
 | `overlay` | Draws the OSD and the SRT data on a frame, and the chroma-key background. `draw_frame` draws what is current at a time of the video (the OSD screen of the timeline, the SRT line); the render and the previews of the window both draw with it. |
-| `telemetry` | Reads the numbers out of the OSD screens. `decoder` and `inav` hold the rules and the glyph table; `table` and `series` put the readings on a timeline; `recording` ties them together; `probe` shows what the OSD says at a time; `profile` says what a firmware can give the sound. |
+| `telemetry` | Reads the numbers out of the OSD screens. `decoder` and `inav` hold the rules and the glyph table; `table` and `series` put the readings on a timeline; `recording` ties them together (it first scans the whole `.osd` for where the flight mode and the messages are, which have no icon to be found by); `probe` shows what the OSD says at a time; `profile` says what a firmware can give the sound; `summary` works out the statistics of a flight and `export` writes it as CSV. |
+| `screen` | Reads telemetry from a picture that has the OSD in it, for a video with no `.osd`. `grid` finds the cells of the OSD and what is in them; `picture` is a frame in gray, what of it is a character and whether something else is drawn behind one; `models` holds the characters learned and compares them; `field` reads and teaches one value; `setup` is what the user marked, with its layout segments, saved as TOML; `reader` reads a whole video into a `telemetry::Recording`, cleans it and caches it. |
 | `timeline` | The one mapping between video time and telemetry time (offset and speed), used by the overlay and by the sound so they agree. For a flight of several videos it is made of legs, one for each video and its recording, each with the speed of its own recording. |
 | `synth` | The sound: settings (with the kind of aircraft), the presets of each kind, signals taken from the telemetry, and the engine (oscillators, filters, noise, limiter). `rotors` gives each motor of a drone a tone of its own, at its own speed. It is deterministic: the same input gives the same bytes, whatever the block size. |
 | `audio` | PCM and WAV writing. |
@@ -38,7 +39,7 @@ error is shown.
 ### What the files allow
 
 The OSD, the SRT data and the sound each need files: the OSD an `.osd` and a font, the SRT data an `.srt`, the sound an
-`.osd` of a firmware whose telemetry is read, with the throttle in it. `Availability` says, for each, why it cannot be
+`.osd` of a firmware whose telemetry is read (or telemetry read from the picture, when the OSD is already in it), with the throttle in it. `Availability` says, for each, why it cannot be
 made, if it cannot. What the user asked for and the files cannot give is left out of the render, with the reason; it
 is never an error, and the user's choice is not changed (it comes back with the file). The application and
 `plan_flight` both apply it before `build_plan`, which stays strict: it still lists everything wrong with what it is
@@ -87,6 +88,7 @@ crates/gui/src
 │                   thread draws on each frame and sends it when the clock gets to it
 ├── audio.rs        plays the sound of the sound preview
 ├── logo.rs         the icon built into the program, decoded once, for the window and for the welcome step
+├── reading.rs      what the screen that reads the picture holds and its choices, with no iced in it
 ├── sound_params.rs the table of sound parameters the sound step draws its sliders from (with a range for a drone where it differs)
 ├── app/            the state of the application and how it reacts
 │   ├── mod.rs        the struct, and `update`: one flat table from message to handler
@@ -97,6 +99,8 @@ crates/gui/src
 │   ├── persist.rs    writing the settings file whenever a choice changes
 │   ├── settings.rs   the settings screen: opening it, installing FFmpeg from it, and what the screens show about the
 │   │                 machine (the free space, the copy of FFmpeg that was installed)
+│   ├── data.rs       the screen of the flight data and the CSV export
+│   ├── reading.rs    marking what is on the picture, and reading the whole video
 │   ├── picture.rs    the preview picture
 │   ├── play.rs       a preview that plays (the sound step with its sound, the OSD and SRT steps without), and the
 │   │                 picture of it, a stream paced by the clock of the sound or of the computer

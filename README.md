@@ -22,6 +22,11 @@ wizard for Linux, Windows and macOS.
 - **Encoding.** libx264, libx265 and the hardware encoders FFmpeg has on your machine (NVENC, QSV, AMF,
   VideoToolbox, VAAPI), found by a test encode. Optional 1440p scaling, and a green background for compositing in an
   editor. With only the sound, the picture is copied as it is.
+- **A video with the OSD already in the picture** (such as one of a Caddx Ascent, which writes no `.osd`). You mark
+  the values on a frame and type what they show; the program learns the characters and reads the whole video. What it
+  reads drives the motor sound, the statistics and the CSV.
+- **Flight statistics and CSV.** Distance, altitude, speeds, consumption, graphs, the GPS track and every value in a
+  spreadsheet file, from an `.osd` file or from the picture, without rendering anything.
 - **Several videos.** A queue renders many videos with the same settings, or all the videos of a folder. A video made
   of several recordings takes several `.osd` files, which are put one after the other.
 - **A flight in several files.** When the goggles split a flight into files, choose or drop all of them together, each
@@ -177,6 +182,23 @@ top right). The search order is in [docs/build.md](docs/build.md).
 7. **Render.** The summary and the progress. The queue is here too. Tick "Show the FFmpeg command before rendering"
    to see, and copy, the commands that will run; it is off until you ask for it. When the render has ended well and no
    queue is being worked through, **Close** appears where Next is on the other steps, and closes the program.
+
+**Flight data** (the button at the top, once there is telemetry) shows the statistics of the flight, a graph of each
+value and the track flown, and **Export as CSV…** saves one row for each instant and one column for each value. A
+value that was not read is left empty. You can leave the GPS positions out, which show where you fly.
+
+**A video with no `.osd` file.** On the Input step, or on the Motor sound step, choose **Read from the picture…**:
+
+1. Move to a moment that shows the layout you use in flight.
+2. Click a yellow box, or drag over a value; say what it is, type exactly what it shows, and **Add this value**.
+   Mark the values of the goggles too (voltages, bitrate, latency, distance), typed with their unit.
+3. The program warns of digits it has not seen yet, for the OSD and for the goggles. Go to a moment that shows them and
+   add the value again: a digit that was never taught may be left out or read wrong.
+4. If you change the layout during the flight, choose **New layout from this time** and mark the values that moved.
+5. **Read the whole video.** What was marked is kept for the next video of the same size.
+
+The program reads what it is sure of and leaves the rest empty. It is only as good as what you type: compare a few
+values with the picture before trusting them. This was tried on recordings of one Ascent only.
 
 While a preview plays, the picture is shown at reduced quality (smaller, at most 30 frames per second) so that it keeps
 up. The video you render is not affected.

@@ -50,6 +50,7 @@ fn plan(tools: &Tools, output: PathBuf) -> RenderPlan {
         footage: Footage::single(video, info),
         osd_parts: vec![JoinPart::alone("clip-3s.osd".into(), &osd)],
         osd: Some(osd),
+        picture_telemetry: None,
         osd_layer: None,
         srt_layer: None,
         chroma_key: None,

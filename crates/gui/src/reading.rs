@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 EricoGR
+
+//! What the screen that reads the picture holds, and its choices, with no iced in it.
+
+use std::fmt;
+use std::sync::Arc;
+
+use flight_replay_core::cancel::CancelToken;
+use flight_replay_core::screen::{
+    FieldCoverage, GOGGLE_FIELDS, Gray, Lost, PixelRect, ReadOptions, Setup,
+};
+use flight_replay_core::telemetry::catalog::{
+    CATALOG, KEY_AIR_SPEED_KMH, KEY_ALTITUDE_M, KEY_BATT_CELL_V, KEY_CURRENT_A, KEY_FLIGHT_MODE,
+    KEY_GPS_LAT, KEY_GPS_LON, KEY_GPS_SPEED_KMH, KEY_HOME_DIST_M, KEY_MAH_USED, KEY_THROTTLE_PCT,
+    KEY_TRIP_DIST_M,
+};
+use iced::widget::image::Handle;
+
+/// The values most OSDs show, offered first.
+const COMMON: [&str; 12] = [
+    KEY_THROTTLE_PCT,
+    KEY_BATT_CELL_V,
+    KEY_CURRENT_A,
+    KEY_MAH_USED,
+    KEY_ALTITUDE_M,
+    KEY_GPS_SPEED_KMH,
+    KEY_AIR_SPEED_KMH,
+    KEY_HOME_DIST_M,
+    KEY_TRIP_DIST_M,
+    KEY_GPS_LAT,
+    KEY_GPS_LON,
+    KEY_FLIGHT_MODE,
+];
+
+/// The column of a value the user names starts with this.
+const CUSTOM_PREFIX: &str = "custom_";
+
+/// What a value can be said to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// A column of the program, with what it is.
+    Column { key: String, label: String },
+    /// A value the user names.
+    Custom,
+}
+
+impl fmt::Display for Choice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Column { label, .. } => f.write_str(label),
+            Self::Custom => f.write_str("Another value (name it)"),
+        }
+    }
+}
+
+/// Every choice: the common ones, what the goggles show, the rest, and a name of the user's own.
+pub fn choices() -> Vec<Choice> {
+    let column = |key: &str, label: &str| Choice::Column {
+        key: key.to_owned(),
+        label: label.to_owned(),
+    };
+    let catalog = |key: &str| {
+        CATALOG
+            .iter()
+            .find(|f| f.key == key)
+            .map(|f| column(key, f.desc))
+    };
+    let common = COMMON.iter().filter_map(|key| catalog(key));
+    let goggles = GOGGLE_FIELDS
+        .iter()
+        .map(|(key, desc)| column(key, &goggles_label(desc)));
+    let rest = CATALOG
+        .iter()
+        .filter(|f| !COMMON.contains(&f.key.as_ref()))
+        .map(|f| column(&f.key, f.desc));
+    common
+        .chain(goggles)
+        .chain(rest)
+        .chain([Choice::Custom])
+        .collect()
+}
+
+/// What a column is called on the screens.
+pub fn label_of(key: &str) -> String {
+    if let Some(field) = CATALOG.iter().find(|f| f.key == key) {
+        return field.desc.to_owned();
+    }
+    GOGGLE_FIELDS.iter().find(|(k, _)| *k == key).map_or_else(
+        || key.trim_start_matches(CUSTOM_PREFIX).replace('_', " "),
+        |(_, desc)| goggles_label(desc),
+    )
+}
+
+fn goggles_label(desc: &str) -> String {
+    format!("goggles: {desc}")
+}
+
+/// The column of a value the user named, or `None` for a name with no letter or digit.
+pub fn custom_key(name: &str) -> Option<String> {
+    let slug: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    slug.chars()
+        .any(|c| c != '_')
+        .then(|| format!("{CUSTOM_PREFIX}{slug}"))
+}
+
+/// A frame of the video shown on the screen.
+#[derive(Debug, Clone)]
+pub struct Shot {
+    pub time_s: f64,
+    pub gray: Arc<Gray>,
+    pub handle: Handle,
+}
+
+/// What reading the whole video gave, apart from the telemetry.
+#[derive(Debug, Clone)]
+pub struct PictureReport {
+    pub coverage: Vec<FieldCoverage>,
+    pub lost: Vec<Lost>,
+}
+
+/// The reading of the whole video that is going on.
+#[derive(Debug)]
+pub struct ReadingRun {
+    pub share: f32,
+    pub cancel: CancelToken,
+}
+
+/// The screen where the user says what is on the picture.
+#[derive(Debug, Default)]
+pub struct ReadingScreen {
+    pub setup: Option<Setup>,
+    /// The time of the video the slider is at.
+    pub time_s: f64,
+    pub shot: Option<Shot>,
+    /// The frame that was asked for last: an answer for another one is ignored.
+    pub frame_load: u64,
+    /// What is selected on the picture, in pixels of the video.
+    pub selection: Option<PixelRect>,
+    pub choice: Option<Choice>,
+    pub custom_name: String,
+    pub typed: String,
+    /// Why the last thing asked could not be done.
+    pub error: Option<String>,
+    pub options: ReadOptions,
+    pub run: Option<ReadingRun>,
+    /// The number of the reading that is going on: what an earlier one says is ignored.
+    pub run_number: u64,
+}
+
+impl ReadingScreen {
+    /// The column chosen for the selection.
+    pub fn key(&self) -> Option<String> {
+        match self.choice.as_ref()? {
+            Choice::Column { key, .. } => Some(key.clone()),
+            Choice::Custom => custom_key(&self.custom_name),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_values_of_the_user() {
+        assert_eq!(
+            custom_key("  Motor temp "),
+            Some("custom_motor_temp".into())
+        );
+        assert_eq!(custom_key(" ! "), None);
+        assert_eq!(label_of("custom_motor_temp"), "motor temp");
+    }
+
+    #[test]
+    fn a_column_is_called_the_same_in_the_list_and_on_the_screens() {
+        for choice in choices() {
+            if let Choice::Column { key, label } = choice {
+                assert_eq!(label_of(&key), label);
+            }
+        }
+    }
+}

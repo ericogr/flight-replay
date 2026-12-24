@@ -18,6 +18,7 @@ use flight_replay_core::ffmpeg::install::{Build, Progress, Stage};
 use flight_replay_core::ffmpeg::{DecodeOptions, FrameReader, Tools, probe};
 use flight_replay_core::font::{BundledFont, CharacterSize};
 use flight_replay_core::osd::Coverage;
+use flight_replay_core::screen::PixelRect;
 use flight_replay_core::srt::SrtField;
 use flight_replay_core::synth::{
     AircraftKind, MOTOR_PRESETS, SoundSettings, Stopped, motor_preset_in_use,
@@ -28,12 +29,13 @@ use iced_runtime::Action;
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 
-use crate::app::{FlightReplay, ToolsState};
+use crate::app::{FlightReplay, Panel, ToolsState};
 use crate::message::{
-    InstallMessage, Message, OsdEdit, OutputEdit, RenderFailure, RenderMessage, SoundEdit, SrtEdit,
-    SyncEdit,
+    DataMessage, InstallMessage, Message, OsdEdit, OutputEdit, ReadingMessage, RenderFailure,
+    RenderMessage, SoundEdit, SrtEdit, SyncEdit,
 };
 use crate::preferences::ThemeChoice;
+use crate::reading::Choice;
 use crate::sound_params::Param;
 use crate::state::{
     Confirmation, FileKind, FontSource, InstallRun, InstallState, QueueStatus, RenderState,
@@ -2369,4 +2371,133 @@ fn close_is_offered_only_when_all_the_work_is_done() {
     app.app.queue.running = false;
     app.app.step = Step::Output;
     assert!(!app.shows("Close"));
+}
+
+// ----- the flight data and the reading of the picture
+
+#[test]
+fn the_flight_data_of_an_osd_file_is_shown_and_exported() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![fixture("clip-3s.mp4")]));
+    app.click("Flight data");
+    assert_eq!(app.app.panel, Some(Panel::Data));
+    assert!(app.shows("Distance flown"));
+    app.snapshot("data");
+
+    let csv = app.dir.path().join("flight.csv");
+    app.send(Message::Data(DataMessage::ExportTo(Some(csv.clone()))));
+    let written = std::fs::read_to_string(&csv).expect("the CSV is written");
+    assert!(written.starts_with("time_s,"));
+    assert!(written.lines().count() > 1);
+    assert!(app.shows(&format!("Saved to {}.", csv.display())));
+
+    app.click("Close");
+    assert_eq!((app.app.panel, app.app.step), (None, Step::Input));
+}
+
+/// A video with no `.osd` file, whose picture always shows a "1": a light bar with a dark outline.
+fn picture_of_a_one(dir: &Path) -> Option<PathBuf> {
+    let path = dir.join("one.mp4");
+    let draw = "drawbox=x=104:y=108:w=8:h=26:color=black:t=fill,drawbox=x=106:y=110:w=4:h=22:color=white:t=fill";
+    let tools = Tools::locate(None).ok()?;
+    let status = std::process::Command::new(tools.ffmpeg())
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=gray:s=320x720:r=10:d=2",
+        ])
+        .args(["-vf", draw, "-c:v", "mpeg4", "-q:v", "2"])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "the video is made");
+    Some(path)
+}
+
+#[test]
+fn a_video_with_the_osd_in_the_picture_is_marked_and_read() {
+    let Some(mut app) = Harness::start() else {
+        return;
+    };
+    let video = picture_of_a_one(app.dir.path()).expect("the tools are there");
+    app.send(Message::Next);
+    app.send(Message::VideosChosen(vec![video]));
+    assert!(
+        app.app.availability().sound.is_some(),
+        "nothing to follow yet"
+    );
+
+    app.click("Read from the picture…");
+    assert_eq!(app.app.panel, Some(Panel::Reading));
+    let on = |message| Message::Reading(message);
+    app.send(on(ReadingMessage::Selected(PixelRect {
+        x: 100,
+        y: 106,
+        width: 16,
+        height: 28,
+    })));
+    app.send(on(ReadingMessage::Choice(Choice::Column {
+        key: "osd_throttle_pct".into(),
+        label: "Throttle".into(),
+    })));
+    app.send(on(ReadingMessage::Typed("1".into())));
+    app.send(on(ReadingMessage::Add));
+    assert_eq!(app.app.reading.error, None);
+    app.snapshot("reading");
+
+    app.click("Read the whole video");
+    assert_eq!(
+        app.app.panel,
+        Some(Panel::Data),
+        "{:?}",
+        app.app.reading.error
+    );
+    assert!(app.app.telemetry_from_picture());
+    assert_eq!(app.app.availability().sound, None);
+    app.snapshot("picture-data");
+
+    // Nothing says the OSD or the sound are lost for lack of a file, and there is no OSD to place.
+    app.click("Close");
+    assert!(!app.shows("Go back to the Input step"));
+    assert!(!app.shows(
+        "There is no .osd file for one.mp4: the OSD and the motor sound will be left out of the render. Choose the file here, or go on without it."
+    ));
+    app.send(Message::Next);
+    assert_eq!(app.app.step, Step::Overlay);
+    assert!(app.shows(
+        "The OSD is already in the picture. There is nothing to draw here: go on to the next step."
+    ));
+    assert!(!app.shows("Hidden elements"));
+    app.snapshot("picture-osd-step");
+
+    // An .osd file that arrives takes the place of what was read from the picture.
+    app.send(Message::Data(DataMessage::Open));
+    app.send(Message::ClipFileChosen(
+        FileKind::Osd,
+        0,
+        Some(fixture("clip-3s.osd")),
+    ));
+    assert_eq!(app.app.panel, None);
+    assert!(app.app.picture.is_none() && !app.app.telemetry_from_picture());
+    app.send(Message::ClearClipFile(FileKind::Osd, 0));
+    assert!(
+        app.app.availability().sound.is_some(),
+        "the reading is gone"
+    );
+
+    // What was marked is offered again for a video of the same size.
+    app.restart();
+    app.send(Message::Next);
+    let video = app.dir.path().join("one.mp4");
+    app.send(Message::VideosChosen(vec![video]));
+    app.send(on(ReadingMessage::Open));
+    let setup = app.app.reading.setup.as_ref().expect("the setup is kept");
+    assert_eq!(setup.segments[0].fields.len(), 1);
 }

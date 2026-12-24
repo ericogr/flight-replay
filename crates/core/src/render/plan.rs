@@ -12,7 +12,7 @@ use crate::footage::Footage;
 use crate::osd::{JoinPart, OsdFile, OsdOptions};
 use crate::srt::{SrtFile, SrtOptions};
 use crate::synth::SoundSettings;
-use crate::telemetry::{Profile, TelemetrySupport};
+use crate::telemetry::{Profile, Recording, TelemetrySupport};
 use crate::timeline::SyncOptions;
 
 /// The OSD, drawn with a font.
@@ -118,6 +118,9 @@ pub struct RenderPlan {
     /// Where each `.osd` file sits in the recording, and what it is called, for messages. There is one for each video,
     /// or any number for a single video that was recorded in several files. Empty without a recording.
     pub osd_parts: Vec<JoinPart>,
+    /// The telemetry read from the picture, for a video without an `.osd` file (see [`crate::screen`]). Its times are
+    /// those of the whole video. The `.osd` wins when there is one.
+    pub picture_telemetry: Option<Recording>,
     /// Draw the OSD.
     pub osd_layer: Option<OsdLayer>,
     /// Draw the SRT data.
@@ -218,6 +221,7 @@ impl RenderPlan {
         }
         if let Some(settings) = &self.sound {
             match &self.osd {
+                None if self.picture_telemetry.is_some() => {}
                 None => problems.push(
                     "the sound needs an .osd file: it follows the telemetry stored in it".into(),
                 ),
@@ -314,6 +318,7 @@ mod tests {
             footage: Footage::single(PathBuf::from("in.mp4"), info()),
             osd: None,
             osd_parts: Vec::new(),
+            picture_telemetry: None,
             osd_layer: None,
             srt_layer: None,
             chroma_key: None,

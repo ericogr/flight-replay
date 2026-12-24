@@ -18,7 +18,7 @@ use flight_replay_core::render::{
     EncoderChoice, OsdLayer, OutputPlan, Overwrite, RenderPlan, VideoOutput, render,
 };
 use flight_replay_core::synth::SoundSettings;
-use flight_replay_core::telemetry::{LoadOptions, Recording};
+use flight_replay_core::telemetry::Recording;
 use flight_replay_core::timeline::SyncOptions;
 
 fn twice() -> Vec<(String, OsdFile)> {
@@ -80,7 +80,7 @@ fn two_files_make_one_timeline() {
 #[test]
 fn the_telemetry_of_a_joined_recording_is_one_timeline() {
     let joined = join(twice(), 0.0).unwrap();
-    let recording = Recording::decode(&joined.file, LoadOptions::default()).unwrap();
+    let recording = Recording::decode(&joined.file).unwrap();
 
     assert_eq!(recording.frames, joined.file.frames.len());
     assert!(
@@ -129,6 +129,7 @@ fn a_joined_video_is_rendered_with_the_osd_and_the_sound_of_both_files() {
         footage: Footage::single(video, info),
         osd: Some(joined.file),
         osd_parts: joined.parts,
+        picture_telemetry: None,
         osd_layer: Some(OsdLayer {
             font: common::synthetic_sheet(CharacterSize::Small),
             options: OsdOptions::default(),

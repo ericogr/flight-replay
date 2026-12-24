@@ -27,10 +27,11 @@ use crate::footage::Slice;
 use crate::osd::OsdFile;
 use crate::overlay::{self, OsdOverlay, SrtOverlay, chroma_background};
 use crate::paths::{file_name, folder_or_current, free_space, has_room, parent_folder};
+use crate::screen::PICTURE_SOURCE;
 use crate::synth::{
     Engine, EngineError, RenderStats, SignalError, SignalSet, SoundSettings, frames_for,
 };
-use crate::telemetry::{LoadOptions, Recording, RecordingError};
+use crate::telemetry::{Recording, RecordingError};
 use crate::timeline::{SyncTolerance, Timeline};
 
 /// Frames of sound made at a time.
@@ -170,7 +171,12 @@ pub fn render(
     let timeline = plan
         .osd
         .as_ref()
-        .map(|osd| check_sync(plan, osd, &mut reporter));
+        .map(|osd| check_sync(plan, osd, &mut reporter))
+        .or_else(|| {
+            plan.picture_telemetry
+                .is_some()
+                .then(|| Timeline::of_picture(plan.sync, plan.footage.info().duration_s))
+        });
     let sound = prepare_sound(plan, &mut reporter)?;
     if mode == Mode::Overlay && plan.sound.is_none() && plan.footage.info().audio_streams > 0 {
         reporter.warn("the sound of the input video is not kept in the output");
@@ -192,7 +198,7 @@ pub fn render(
             let sound = sound
                 .as_ref()
                 .expect("a plan without drawing has sound: validate checked");
-            let timeline = timeline.expect("the sound has an OSD file");
+            let timeline = timeline.expect("the sound has telemetry");
             let stats = sound_only(tools, plan, window, timeline, sound, cancel, &mut reporter)?;
             (plan.output.path.clone(), Some(stats))
         }
@@ -286,15 +292,21 @@ fn prepare_sound<'a>(
     plan: &'a RenderPlan,
     reporter: &mut Reporter<'_>,
 ) -> Result<Option<Sound<'a>>, RenderError> {
-    let (Some(settings), Some(osd)) = (&plan.sound, &plan.osd) else {
+    let Some(settings) = &plan.sound else {
         return Ok(None);
     };
-    let recording = Recording::decode(osd, LoadOptions::default())?;
-    let name = plan
-        .osd_parts
-        .first()
-        .map_or_else(|| "the .osd".to_owned(), |part| part.name.clone());
-    let signals = SignalSet::collect(&recording.table, settings, &name, recording.frames)?;
+    let signals = if let Some(osd) = &plan.osd {
+        let recording = Recording::decode(osd)?;
+        let name = plan
+            .osd_parts
+            .first()
+            .map_or_else(|| "the .osd".to_owned(), |part| part.name.clone());
+        SignalSet::collect(&recording.table, settings, &name, recording.frames)?
+    } else if let Some(recording) = &plan.picture_telemetry {
+        SignalSet::collect(&recording.table, settings, PICTURE_SOURCE, recording.frames)?
+    } else {
+        return Ok(None);
+    };
     for warning in &signals.warnings {
         reporter.warn(warning.clone());
     }
@@ -530,7 +542,7 @@ fn overlay(
             let path = temp_wav_path(&plan.output.path);
             check_free_space(folder_or_current(&path), sound.bytes(window))?;
             let guard = TempFile(path.clone());
-            let timeline = timeline.clone().expect("the sound has an OSD file");
+            let timeline = timeline.clone().expect("the sound has telemetry");
             audio_stats = Some(write_wav(&path, sound, timeline, window, cancel, reporter)?);
             (AudioInput::WavFile { path }, Some(guard))
         }

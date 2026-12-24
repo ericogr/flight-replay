@@ -76,6 +76,9 @@ fn wording(app: &FlightReplay, question: Confirmation) -> Wording {
             if app.is_installing() {
                 lines.push("FFmpeg is being installed. Closing stops the install, and what was downloaded is deleted.");
             }
+            if app.reading.run.is_some() {
+                lines.push("The video is being read from the picture. Closing stops it.");
+            }
             Wording {
                 title: "Close Flight Replay?",
                 lines,

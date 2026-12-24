@@ -16,6 +16,7 @@ mod message;
 mod playback;
 mod preferences;
 mod preview;
+mod reading;
 mod sound_params;
 mod state;
 mod tasks;

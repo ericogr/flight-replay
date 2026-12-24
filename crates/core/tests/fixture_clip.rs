@@ -8,8 +8,8 @@ mod common;
 use flight_replay_core::ffmpeg::{Tools, probe};
 use flight_replay_core::osd::{Firmware, OsdFile};
 use flight_replay_core::srt::SrtFile;
+use flight_replay_core::telemetry::Recording;
 use flight_replay_core::telemetry::catalog::{KEY_GPS_LAT, KEY_GPS_LON, KEY_THROTTLE_PCT};
-use flight_replay_core::telemetry::{LoadOptions, Recording};
 use flight_replay_core::timeline::{SyncOptions, Timeline};
 
 #[test]
@@ -28,8 +28,7 @@ fn the_osd_of_the_clip_parses() {
 
 #[test]
 fn the_clip_has_a_flight_in_progress() {
-    let recording =
-        Recording::load(&common::fixture("clip-3s.osd"), LoadOptions::default()).unwrap();
+    let recording = Recording::load(&common::fixture("clip-3s.osd")).unwrap();
     let throttle = recording.table.series(KEY_THROTTLE_PCT).unwrap();
     assert!(
         throttle.stats.min > 0.0 && throttle.stats.max < 100.0,
@@ -42,8 +41,7 @@ fn the_clip_has_a_flight_in_progress() {
 /// `cargo xtask fixtures`, and this test fails if a position anywhere else gets into the repository.
 #[test]
 fn the_positions_in_the_clip_are_the_fake_ones_in_the_south_atlantic() {
-    let recording =
-        Recording::load(&common::fixture("clip-3s.osd"), LoadOptions::default()).unwrap();
+    let recording = Recording::load(&common::fixture("clip-3s.osd")).unwrap();
     for (key, low, high) in [(KEY_GPS_LAT, -36.0, -34.0), (KEY_GPS_LON, -33.0, -30.0)] {
         let series = recording
             .table

@@ -12,18 +12,15 @@
 
 mod generic;
 mod layout;
-mod leftover;
 mod rule;
 mod rules;
 mod screen;
 mod units;
 
 use std::collections::HashMap;
-use std::fmt;
 
 pub use generic::EXTRA_PREFIX;
 pub use layout::{detect_flight_modes, detect_message_row};
-pub use leftover::Leftover;
 
 use self::rule::{Rule, glyph_char};
 use self::screen::{Screen, screen_of};
@@ -124,12 +121,6 @@ pub struct Region {
     pub width: usize,
 }
 
-impl fmt::Display for Region {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{},{},{}", self.x, self.y, self.width)
-    }
-}
-
 /// Where to find the fields that have no anchor glyph and therefore depend on the layout configured in INAV.
 /// [`detect_flight_modes`] and [`detect_message_row`] find them in a recording.
 #[derive(Debug, Clone, Default)]
@@ -157,30 +148,27 @@ impl Decoder {
         }
     }
 
-    /// Reads every recognized field in a frame, and also returns what was left on the screen unrecognized (not
-    /// counting the artificial horizon, the crosshair and the variometer, which are graphics).
+    /// Reads every recognized field in a frame.
     ///
     /// The post-flight statistics screen is not read at all: its numbers are summaries of the flight, not what the
     /// aircraft was doing at that moment. The splash screen shown while arming is read by the rules, since it
     /// does show the position, but not by the generic pass, which would only find the version and the totals it
     /// prints.
     #[must_use]
-    pub fn decode(&self, file: &OsdFile, frame: &Frame) -> (Sample, Vec<Leftover>) {
+    pub fn decode(&self, file: &OsdFile, frame: &Frame) -> Sample {
         let kind = screen_of(file, frame);
         let mut sample = Sample::default();
-        let mut left = Vec::new();
+        if kind == Screen::Stats {
+            return sample;
+        }
         for y in 0..file.rows {
             let row = frame.row(y);
-            let (mut line, blank) = row_text(row);
-            if blank {
-                continue;
+            let (line, blank) = row_text(row);
+            if !blank {
+                self.read_row(y as usize, row, line, &mut sample, kind == Screen::Flight);
             }
-            if kind != Screen::Stats {
-                line = self.read_row(y as usize, row, line, &mut sample, kind == Screen::Flight);
-            }
-            leftover::append_leftovers(&mut left, y as usize, &line);
         }
-        (sample, left)
+        sample
     }
 
     /// Reads what a row of the screen holds, in order: the fields the rules know; then, on the pilot's own screen

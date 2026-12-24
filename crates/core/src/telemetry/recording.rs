@@ -12,14 +12,6 @@ use super::table::{Row, Table, TableError};
 use crate::osd::{OsdError, OsdFile};
 use crate::paths::file_name;
 
-/// What to do when loading.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LoadOptions {
-    /// Also look for the flight mode and the status messages. They are text with no icon to anchor them, so finding
-    /// them means scanning the whole recording. The sound model does not use them; only the probe shows them.
-    pub detect_layout: bool,
-}
-
 /// Decoded `.osd` telemetry, on one timeline. A video made of several recordings is decoded from the joined file
 /// (see [`crate::osd::join`]), so it is one recording like any other.
 #[derive(Debug, Clone)]
@@ -32,8 +24,6 @@ pub struct Recording {
     pub rows: u32,
     /// OSD frames in the file.
     pub frames: usize,
-    /// Where the flight mode and messages were found (empty unless layout detection was asked for).
-    pub layout: String,
 }
 
 /// Errors when loading a recording.
@@ -55,43 +45,40 @@ pub enum RecordingError {
 
 impl Recording {
     /// Reads and decodes an `.osd` file.
-    pub fn load(path: &Path, options: LoadOptions) -> Result<Self, RecordingError> {
+    pub fn load(path: &Path) -> Result<Self, RecordingError> {
         let file = OsdFile::open(path).map_err(|source| RecordingError::Osd {
             path: file_name(path),
             source,
         })?;
-        Self::decode(&file, options)
+        Self::decode(&file)
     }
 
     /// Turns a parsed `.osd` file into a recording, one row per frame. A reading that is not legible in a frame
     /// (blinking element, splash or statistics screen) is absent from its row, never zero.
-    pub fn decode(file: &OsdFile, options: LoadOptions) -> Result<Self, RecordingError> {
-        let (rows, layout) = decode_rows(file, options);
+    pub fn decode(file: &OsdFile) -> Result<Self, RecordingError> {
         Ok(Self {
-            table: Table::new(rows)?,
+            table: Table::new(decode_rows(file))?,
             columns: file.columns,
             rows: file.rows,
             frames: file.frames.len(),
-            layout,
         })
     }
 }
 
 /// Reads every frame of an `.osd` file into one telemetry row each.
-fn decode_rows(file: &OsdFile, options: LoadOptions) -> (Vec<Row>, String) {
-    let mut decoder_options = Options::default();
-    let mut layout = String::new();
-    if options.detect_layout {
-        decoder_options.flight_modes = detect_flight_modes(file);
-        decoder_options.message_row = detect_message_row(file, &decoder_options.flight_modes);
-        layout = describe_layout(&decoder_options);
-    }
-    let decoder = Decoder::new(decoder_options);
-    let rows = file
-        .frames
+fn decode_rows(file: &OsdFile) -> Vec<Row> {
+    // The flight mode and the status messages are text with no icon to anchor them: where they are is found by
+    // scanning the whole recording first.
+    let flight_modes = detect_flight_modes(file);
+    let message_row = detect_message_row(file, &flight_modes);
+    let decoder = Decoder::new(Options {
+        flight_modes,
+        message_row,
+    });
+    file.frames
         .iter()
         .map(|frame| {
-            let (sample, _) = decoder.decode(file, frame);
+            let sample = decoder.decode(file, frame);
             let mut row = Row {
                 time: f64::from(frame.time_ms) / 1000.0,
                 ..Row::default()
@@ -109,24 +96,38 @@ fn decode_rows(file: &OsdFile, options: LoadOptions) -> (Vec<Row>, String) {
             }
             row
         })
-        .collect();
-    (rows, layout)
+        .collect()
 }
 
-fn describe_layout(options: &Options) -> String {
-    let mode = if options.flight_modes.is_empty() {
-        "flight mode not found".to_owned()
-    } else {
-        let regions: Vec<String> = options
-            .flight_modes
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        format!("flight mode at {}", regions.join(" and "))
-    };
-    let messages = options.message_row.map_or_else(
-        || "status messages not found".to_owned(),
-        |row| format!("status messages on row {row}"),
-    );
-    format!("{mode}; {messages}")
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::osd::{Firmware, Frame};
+    use crate::telemetry::catalog::KEY_FLIGHT_MODE;
+
+    #[test]
+    fn reads_the_flight_mode_which_has_no_icon_to_be_found_by() {
+        let (columns, rows) = (53, 20);
+        let mut cells = vec![0u16; (columns * rows) as usize];
+        let at = 16 * columns as usize + 45;
+        for (cell, byte) in cells[at..].iter_mut().zip(b"ACRO") {
+            *cell = u16::from(*byte);
+        }
+        let file = OsdFile {
+            firmware: Firmware::Inav,
+            columns,
+            rows,
+            frames: vec![Frame {
+                time_ms: 0,
+                columns,
+                cells,
+            }],
+            trailing_bytes: 0,
+        };
+        let table = Recording::decode(&file).unwrap().table;
+        assert_eq!(
+            table.cell(0, KEY_FLIGHT_MODE, 0.0),
+            Some(("ACRO".to_owned(), false))
+        );
+    }
 }

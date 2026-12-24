@@ -10,7 +10,7 @@ use iced::widget::{checkbox, column, pick_list, row, text, text_input};
 use super::preview_view::{play_controls, play_quality_note, preview_block, sync_block};
 use super::widgets::{action, bullet, good, hint, labeled, page, problem, section, slider_row};
 use crate::app::FlightReplay;
-use crate::message::{Message, SoundEdit};
+use crate::message::{Message, ReadingMessage, SoundEdit};
 use crate::sound_params::{self, Group};
 use flight_replay_core::display::clock_tenths;
 
@@ -21,7 +21,11 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         .on_toggle_maybe(can_make.then_some(Message::MakeSound));
 
     let mut items = vec![toggle.into()];
+    let from_picture = app.telemetry_from_picture();
     match (&app.osd, app.files_allow().sound) {
+        (None, _) if from_picture => items.push(hint(
+            "The sound follows the telemetry read from the picture.",
+        )),
         // With several videos the reason names the ones that have no .osd file.
         (None, Some(reason)) if app.clips.len() > 1 => items.push(problem(reason)),
         (None, _) => items.push(hint(
@@ -30,12 +34,24 @@ pub fn view(app: &FlightReplay) -> Element<'_, Message> {
         (Some(_), Some(reason)) => items.push(problem(reason)),
         (Some(_), None) => {}
     }
+    if app.can_read_picture() {
+        items.push(action(
+            if from_picture {
+                "Change what is read from the picture…"
+            } else {
+                "Read from the picture…"
+            },
+            app.tools()
+                .is_some()
+                .then_some(Message::Reading(ReadingMessage::Open)),
+        ));
+    }
     if !can_make && !app.busy.telemetry {
         items.push(hint(
             "The video will be rendered without the motor sound. You can go on to the next step.",
         ));
     }
-    if app.osd.is_some() {
+    if app.osd.is_some() || from_picture {
         items.push(section("What the recording gives the sound", coverage(app)));
         items.push(section("Preview of the sound", listen(app)));
         items.push(section("Presets", presets(app)));
@@ -65,7 +81,7 @@ fn coverage(app: &FlightReplay) -> Element<'_, Message> {
                 lines = lines.push(bullet(warning));
             }
             if !signals.turn_on.is_empty() {
-                lines = lines.push(turn_on_hint(&signals.turn_on));
+                lines = lines.push(turn_on_hint(&signals.turn_on, app.telemetry_from_picture()));
             }
             lines.into()
         }
@@ -74,8 +90,9 @@ fn coverage(app: &FlightReplay) -> Element<'_, Message> {
     }
 }
 
-/// Tells which elements of the INAV OSD to turn on to give the sound what it lacks.
-fn turn_on_hint<'a>(elements: &[&str]) -> Element<'a, Message> {
+/// Tells which elements of the INAV OSD give the sound what it lacks, and what to do to have them: with the OSD in
+/// the picture, one may be there and not marked.
+fn turn_on_hint<'a>(elements: &[&str], from_picture: bool) -> Element<'a, Message> {
     let mut names: Vec<String> = Vec::new();
     for element in elements {
         let name = format!("\"{element}\"");
@@ -83,8 +100,13 @@ fn turn_on_hint<'a>(elements: &[&str]) -> Element<'a, Message> {
             names.push(name);
         }
     }
+    let how = if from_picture {
+        "mark these values on the picture, or turn them on in the INAV Configurator (OSD tab) for the next flight"
+    } else {
+        "turn on these elements in the INAV Configurator (OSD tab) and record again"
+    };
     hint(format!(
-        "To give the sound more to follow, turn on these elements in the INAV Configurator (OSD tab) and record again: {}.",
+        "To give the sound more to follow, {how}: {}.",
         names.join(", ")
     ))
 }

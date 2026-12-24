@@ -106,6 +106,17 @@ impl Timeline {
         )
     }
 
+    /// The timing of telemetry read from the picture: its times are those of the video, of `video_duration_s`
+    /// seconds, so no scale applies, only the delay the user chose.
+    #[must_use]
+    pub fn of_picture(options: SyncOptions, video_duration_s: f64) -> Self {
+        let options = SyncOptions {
+            scale: ScaleMode::Off,
+            ..options
+        };
+        Self::new(options, video_duration_s, video_duration_s)
+    }
+
     /// Resolves the options for videos that follow one another, each with its own recording. The scale of each leg
     /// is worked out from the durations of that leg, and the delay applies inside each leg. `legs` must not be
     /// empty.

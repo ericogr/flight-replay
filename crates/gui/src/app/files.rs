@@ -23,7 +23,6 @@ use super::FlightReplay;
 use crate::message::Message;
 use crate::state::{
     Clip, FileKind, FontSource, LoadedFont, LoadedOsd, LoadedSrt, Placing, Preview, RenderState,
-    Telemetry,
 };
 use crate::tasks;
 
@@ -221,6 +220,7 @@ impl FlightReplay {
     /// Forgets the recording that was read and its telemetry. A read of either that is going on is overtaken, and so
     /// nothing is being read any more.
     fn forget_osd(&mut self) {
+        self.forget_picture();
         self.osd = None;
         self.telemetry = None;
         self.osd_load += 1;
@@ -400,6 +400,8 @@ impl FlightReplay {
             self.forget_osd();
             return Task::none();
         }
+        // What the picture was read for, the files say now.
+        self.forget_picture();
         self.busy.osd = true;
         tasks::load_osd(self.osd_load, paths)
     }
@@ -589,11 +591,7 @@ impl FlightReplay {
         self.busy.telemetry = false;
         match result {
             Ok(recording) => {
-                self.telemetry = Some(Telemetry {
-                    recording,
-                    signals: Err(String::new()),
-                });
-                self.recompute_signals();
+                self.use_recording(recording);
             }
             Err(error) => self
                 .notices

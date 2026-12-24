@@ -16,12 +16,14 @@
 //! - `settings`: the settings screen, and installing FFmpeg
 
 mod confirm;
+mod data;
 mod files;
 mod options;
 mod persist;
 mod picture;
 mod play;
 mod queue;
+mod reading;
 mod rendering;
 mod settings;
 
@@ -34,15 +36,18 @@ use flight_replay_core::font::{BundledFont, ScaledFont};
 use flight_replay_core::footage::Footage;
 use flight_replay_core::paths::file_name;
 use flight_replay_core::render::Availability;
+use flight_replay_core::screen::PICTURE_SOURCE;
 use flight_replay_core::synth::SignalSet;
+use flight_replay_core::telemetry::Recording;
 use flight_replay_core::timeline::Timeline;
 use iced::{Subscription, Task, Theme};
 
 use crate::message::Message;
 use crate::preferences::{self, Preferences, ThemeChoice};
+use crate::reading::{PictureReport, ReadingScreen};
 use crate::state::{
-    Clip, Confirmation, Dialog, DiskSpace, FileKind, InstallState, LoadedFont, LoadedOsd,
-    LoadedSrt, Placing, Preview, Queue, RenderState, SettingsScreen, Telemetry,
+    Clip, Confirmation, DataScreen, Dialog, DiskSpace, FileKind, InstallState, LoadedFont,
+    LoadedOsd, LoadedSrt, Placing, Preview, Queue, RenderState, SettingsScreen, Telemetry,
 };
 use crate::tasks;
 use crate::wizard::{self, Context, Step};
@@ -51,6 +56,15 @@ use play::{Playing, SoundRequest};
 
 /// How long, in milliseconds, a window that was asked to close waits for a render or an install to stop and clean up.
 const CLOSE_WAIT_MS: u64 = 10_000;
+
+/// A screen drawn over the current step, which keeps its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    /// The statistics of the flight and the export.
+    Data,
+    /// Marking what is on the picture, to read it.
+    Reading,
+}
 
 /// The state of the search for FFmpeg.
 pub enum ToolsState {
@@ -169,6 +183,12 @@ pub struct FlightReplay {
     /// The font at the size of the video, made when the font and the video are both open.
     scaled_font: Option<Arc<ScaledFont>>,
     pub telemetry: Option<Telemetry>,
+    /// What reading the picture gave, when the telemetry comes from it.
+    pub picture: Option<PictureReport>,
+    /// The screen that is over the current step.
+    pub panel: Option<Panel>,
+    pub data: DataScreen,
+    pub reading: ReadingScreen,
     pub busy: Busy,
     pub file_errors: Vec<(FileKind, String)>,
 
@@ -245,6 +265,10 @@ impl FlightReplay {
             font: None,
             scaled_font: None,
             telemetry: None,
+            picture: None,
+            panel: None,
+            data: DataScreen::default(),
+            reading: ReadingScreen::default(),
             busy: Busy::default(),
             file_errors: Vec::new(),
             preview: Preview::default(),
@@ -392,13 +416,17 @@ impl FlightReplay {
 
     /// What the files and the telemetry allow. What is not allowed is left out of the render, and the steps say why.
     pub fn availability(&self) -> Availability {
-        self.files_allow().with_telemetry(self.telemetry_problem())
+        self.files_allow()
+            .with_picture_telemetry(self.telemetry_from_picture())
+            .with_telemetry(self.telemetry_problem())
     }
 
     /// Why the telemetry cannot drive the sound yet, if it cannot: it is being read, it could not be read, or it
     /// lacks what the sound needs.
     fn telemetry_problem(&self) -> Option<String> {
-        self.osd.as_ref()?;
+        if !self.telemetry_from_picture() {
+            self.osd.as_ref()?;
+        }
         match &self.telemetry {
             Some(Telemetry {
                 signals: Err(error),
@@ -427,8 +455,12 @@ impl FlightReplay {
 
     /// The mapping between video time and telemetry time.
     pub fn timeline(&self) -> Option<Timeline> {
-        let (footage, osd) = (self.footage.as_ref()?, self.osd.as_ref()?);
-        footage.timeline(self.preferences.sync.options(), &osd.parts)
+        let footage = self.footage.as_ref()?;
+        if self.telemetry_from_picture() {
+            let sync = self.preferences.sync.options();
+            return Some(Timeline::of_picture(sync, footage.info().duration_s));
+        }
+        footage.timeline(self.preferences.sync.options(), &self.osd.as_ref()?.parts)
     }
 
     /// The signals of the sound, if the telemetry has been read and has what the sound needs.
@@ -484,12 +516,26 @@ impl FlightReplay {
         };
     }
 
+    /// Takes a recording as the telemetry in use, and works out from it what the sound needs.
+    fn use_recording(&mut self, recording: Arc<Recording>) {
+        self.telemetry = Some(Telemetry {
+            recording,
+            signals: Err(String::new()),
+        });
+        self.recompute_signals();
+    }
+
     /// Works out again what the sound can follow, after the telemetry or the sound settings changed.
     fn recompute_signals(&mut self) {
-        let (Some(osd), Some(telemetry)) = (&self.osd, &mut self.telemetry) else {
+        let from_picture = self.telemetry_from_picture();
+        let Some(telemetry) = &mut self.telemetry else {
             return;
         };
-        let name = file_name(osd.path());
+        let name = match &self.osd {
+            Some(osd) => file_name(osd.path()),
+            None if from_picture => PICTURE_SOURCE.to_owned(),
+            None => return,
+        };
         telemetry.signals = SignalSet::collect(
             &telemetry.recording.table,
             &self.settings.sound,
@@ -541,6 +587,12 @@ impl FlightReplay {
                 dir.map_or_else(Task::none, |dir| self.ffmpeg_folder_chosen(dir))
             }
             Message::Theme(theme) => self.choose_theme(theme),
+            Message::Data(message) => self.data_message(message),
+            Message::Reading(message) => self.reading_message(message),
+            Message::ClosePanel => {
+                self.panel = None;
+                Task::none()
+            }
             Message::OpenSettings => self.open_settings(),
             Message::CloseSettings => self.close_settings(),
             Message::InstallFfmpeg => self.install_ffmpeg(),
@@ -827,6 +879,7 @@ impl FlightReplay {
         self.closing = true;
         self.cancel_play();
         self.cancel_render();
+        self.cancel_reading();
         if let InstallState::Running(run) = &self.install {
             // The install stays running, so that its end is heard.
             run.cancel.cancel();
@@ -840,7 +893,7 @@ impl FlightReplay {
 
     /// Whether a render or an install is running: work that leaves files behind if the window closes before it ends.
     fn work_is_running(&self) -> bool {
-        self.is_rendering() || self.is_installing()
+        self.is_rendering() || self.is_installing() || self.reading.run.is_some()
     }
 
     /// Closes the window if it was asked to close and waits for nothing more.

@@ -16,7 +16,7 @@ use flight_replay_core::paths::file_name;
 use flight_replay_core::render::{Outcome, RenderPlan, Stage, Window};
 use flight_replay_core::srt::{SrtField, SrtFile};
 use flight_replay_core::synth::SignalSet;
-use flight_replay_core::telemetry::{Profile, Recording};
+use flight_replay_core::telemetry::{Profile, Recording, Summary};
 use flight_replay_core::timeline::{ScaleMode, SyncOptions};
 use iced::widget::image::Handle;
 use serde::{Deserialize, Serialize};
@@ -254,6 +254,19 @@ impl Running {
             cancelling: false,
         }
     }
+}
+
+/// What the screen of the flight data holds.
+#[derive(Debug, Default)]
+pub struct DataScreen {
+    /// The statistics of the telemetry, worked out when the screen is opened.
+    pub summary: Option<Arc<Summary>>,
+    /// The signal whose graph is shown.
+    pub signal: Option<String>,
+    /// Leave the GPS positions out of the CSV.
+    pub without_gps: bool,
+    /// Where the CSV was written, or why it could not be.
+    pub exported: Option<Result<PathBuf, String>>,
 }
 
 /// What the telemetry gives the sound.

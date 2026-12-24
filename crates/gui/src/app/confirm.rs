@@ -73,8 +73,11 @@ impl FlightReplay {
     pub(super) fn escape_pressed(&mut self) -> Task<Message> {
         if self.confirming.is_some() {
             self.declined()
-        } else {
+        } else if self.settings_screen.open {
             self.close_settings()
+        } else {
+            self.panel = None;
+            Task::none()
         }
     }
 

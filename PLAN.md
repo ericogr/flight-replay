@@ -86,6 +86,7 @@ options the user chooses at the end.
 | D12 | Audio preview in the GUI | Yes, with `rodio`. Needs ALSA headers on Linux at build time. | default |
 | D13 | Installing FFmpeg from the program | **Yes, only when the user clicks a button on the settings screen.** The program downloads one fixed build for the system (Windows x86-64, macOS Apple Silicon, Linux x86-64), checks its SHA-256, unpacks `ffmpeg` and `ffprobe`, runs them once, and keeps them in its data folder. It never fetches anything by itself. The download is done by running `curl`, so the program has no network or TLS code and the proxy and the certificates of the system are used. The build is not redistributed by this project: the user gets it from the provider, who offers the source. It is the last place searched, so an FFmpeg of the user always wins. Chosen in P10. The builds and how they were checked are in `crates/core/src/ffmpeg/install/builds.rs` | decided in P10 |
 | D14 | A flight in several video files | **One run, one pass, no temporary video.** The videos of a flight (the goggles split a long recording into files, each with its own `.osd` and `.srt`) are put on one timeline (`Footage`), each starting on the frame where the one before it ends. With the OSD or the SRT data drawn, the render decodes each video in turn and writes every frame to the same encoder; with only the sound, the videos are copied one after the other with the `concat` demuxer of FFmpeg. Two other ways were left out: joining the videos with FFmpeg first (a temporary file as large as the flight, and the OSD placed by the length of its own recording, so the error adds up at every join) and rendering each video and joining the outputs (the sound starts over at each join, which can be heard). The sound is one engine over the recordings joined, so it is continuous. Each video is timed against its own recording (one scale for each). What is drawn or made needs the file of every video; a flight that lacks one for something the user asked for leaves that thing out, with the videos named, and says so on the Input step. The videos need the same picture size; to be copied they also need the same codec and rate. The folder queue does not group files by itself: `discover` tries only the plain names on purpose, and two names in a row do not mean one flight | decided in P8 (revision 21) |
+| D15 | Telemetry of a video with the OSD in the picture | **Read from the picture, with what the user teaches.** The user marks the values and types them; the program learns the characters and keeps them. The font of the Ascent is not the INAV font of the program, so elements are not recognised by themselves, and no font of a maker is shipped. The `.osd` is used whenever there is one. Spec: `docs/spec-burned-in-osd.md`. | decided |
 
 ## 4. Licensing and reuse
 
@@ -672,10 +673,19 @@ phase that is not started yet are not blocked by anything else unless the text s
 - [ ] Install run on macOS: the archive unpacks, but nobody has run the downloaded `ffmpeg` on a Mac, or seen what Gatekeeper says
 - [ ] Hardware encoders of the downloaded builds in use on a machine that has the hardware (they are compiled in; only `libx264` and `libx265` were tried)
 
+**P11: telemetry from the picture, statistics and CSV (`docs/spec-burned-in-osd.md`)**
+
+- [x] Statistics of a flight and CSV export, with a screen for them (unit and GUI tests)
+- [x] Marking, teaching and reading a video with the OSD in the picture, with layouts, coverage, progress, cache and the sound (unit and GUI tests; tried on three Ascent recordings of one pilot)
+- [ ] Elements recognised without the user marking them
+- [ ] Recordings of other people: other layouts, resolutions and fonts
+
 ## 12. Risks
 
 | Risk | Impact | Mitigation |
 |------|--------|------------|
+| A value read from the picture is wrong (a character never taught, or a typing mistake) | Wrong statistics or sound | A high likeness is asked for; digits not learned are listed; typing that contradicts what was learned is refused. It does not catch every mistake |
+| Reading from the picture was tried on one pilot's Ascent only | It may fail on other fonts, layouts or resolutions | Say so in the README; get recordings |
 | A GPL notice or a changed-file mark is missing in a ported file | License non-compliance | Origin header rule (section 4.2). Review checklist at release. The `NOTICE` file is checked in P9 |
 | The walksnail backend uses old dependencies (`image` 0.24, `rusttype`, a git fork of `ffprobe`) | Build problems, unmaintained code | Upgrade in P1 and P2. Check the visual output does not change |
 | No Betaflight recordings yet | P4b cannot start | Sound is INAV-only until the recordings arrive. Overlay and SRT work for both |
@@ -1032,3 +1042,22 @@ These do not block P0. The defaults are used unless the owner changes them.
   Looked at and left: `Field::desc` of the telemetry catalog is never read, but it documents each column; the 217
   `pub` items that `unreachable_pub` reports are in the binary crate and in private modules, where `pub` is the style of
   the project.
+- 2026-12-23: telemetry from the picture, statistics and CSV (D15, P11). New core module `screen`, `telemetry::summary`
+  and `export`. Checked: `make check`, GUI tests with their pictures, and by hand on an Ascent recording of 14.5 min,
+  comparing 30 frames with what was read at 1 and at 2 readings a second, and reading a second, compressed recording
+  with the same marks. Not checked: recordings of other people, other resolutions, Windows and macOS.
+- 2026-12-23: review of the whole code. Fixed: the `.osd` recordings were decoded without looking for the flight mode
+  and the status messages; with telemetry from the picture, an `.osd` file that arrived did not take its place, and the
+  steps still said that the OSD and the sound would be left out; a typed time too large and a saved grid with cells of
+  no size could stop the program. Removed as dead: the FFmpeg `-progress` output, which was parsed into a channel nobody
+  read, the unrecognized pieces the decoder collected, and what building a table had repaired. Checked: `make check`,
+  `make cross-lint`, and the reading of an Ascent recording again, with no value different from before. Not checked:
+  `real_samples` (the recording it needs is not here), Windows and macOS running.
+- 2026-12-24: a throttle behind a box of the goggles was read wrong (the check of 2026-12-23 compared readings with
+  readings, and did not see it). Fixed in `screen`; see section 5 of the spec for the rule and section 10 for what was
+  measured. Checked: `make check` and three recordings. Not checked: a throttle of 100, other resolutions, the window.
+- 2026-12-24: review of the code. Fixed: with a digit not learned, a covered number was read with another in its
+  place; a CSV export and the time in each flight mode took time growing with the square of a long recording with rare
+  messages; the sound step spoke only of the `.osd` file. Moved to the core what a column looks like and where a
+  selection is. Checked: `make check`, the GUI pictures, three recordings read again with the same result. Not read
+  line by line: the INAV rule tables, the synthesizer's engine, `xtask`, the install of FFmpeg, most of the tests.
