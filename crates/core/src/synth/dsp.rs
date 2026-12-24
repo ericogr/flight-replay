@@ -88,6 +88,27 @@ impl Svf {
     }
 }
 
+/// A one-pole high-pass: what is left of a signal once its slow part is taken out.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HighPass {
+    low: f64,
+    coefficient: f64,
+}
+
+impl HighPass {
+    pub(super) fn new(cutoff_hz: f64, sample_rate: f64) -> Self {
+        Self {
+            low: 0.0,
+            coefficient: 1.0 - (-2.0 * PI * cutoff_hz / sample_rate).exp(),
+        }
+    }
+
+    pub(super) fn run(&mut self, x: f64) -> f64 {
+        self.low += self.coefficient * (x - self.low);
+        x - self.low
+    }
+}
+
 /// A xorshift64* generator: deterministic, allocation-free, good enough for audio noise.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Rng {

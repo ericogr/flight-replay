@@ -14,7 +14,7 @@ use flight_replay_core::font::BundledFont;
 use flight_replay_core::footage::VideoPart;
 use flight_replay_core::render::{Event, Outcome};
 use flight_replay_core::srt::SrtField;
-use flight_replay_core::synth::AircraftKind;
+use flight_replay_core::synth::{AircraftKind, AmbientSound};
 use flight_replay_core::telemetry::Recording;
 use iced::Point;
 
@@ -60,6 +60,8 @@ pub enum SoundEdit {
     Param(Param, f64),
     SampleRate(u32),
     Stereo(bool),
+    /// Choose what is heard before takeoff.
+    Ambient(AmbientSound),
     /// Choose the kind of aircraft: it sets what belongs to the aircraft and the first sound of the kind.
     Aircraft(AircraftKind),
     /// Take the sound of a kind of motor and propeller: the place in `MOTOR_PRESETS`.

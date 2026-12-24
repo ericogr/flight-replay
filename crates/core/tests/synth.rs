@@ -8,8 +8,11 @@ mod common;
 use std::f64::consts::TAU;
 
 use common::straight;
-use flight_replay_core::synth::{AircraftKind, Controls, Engine, SoundSettings, Stopped};
+use flight_replay_core::synth::{
+    AircraftKind, AmbientSound, Controls, Engine, SoundSettings, Stopped,
+};
 use flight_replay_core::telemetry::Series;
+use flight_replay_core::timeline::{SyncOptions, Timeline};
 
 /// A series that holds one value for 60 seconds.
 fn constant(name: &str, value: f64) -> Series {
@@ -144,13 +147,8 @@ fn the_preview_has_the_requested_length() {
 #[test]
 fn a_stopped_motor_is_silent_and_the_wind_is_the_only_sound() {
     let throttle = constant("thr", 0.0);
-    let mut engine = Engine::new(
-        SoundSettings::default(),
-        throttle_only(&throttle),
-        straight(),
-        0.0,
-    )
-    .unwrap();
+    let mut engine =
+        Engine::new(without_field(), throttle_only(&throttle), straight(), 0.0).unwrap();
     assert!(
         engine.render_s16(48_000).iter().all(|&s| s == 0),
         "no motor and no wind is silence"
@@ -161,7 +159,7 @@ fn a_stopped_motor_is_silent_and_the_wind_is_the_only_sound() {
         air_speed: Some(&air),
         ..throttle_only(&throttle)
     };
-    let mut engine = Engine::new(SoundSettings::default(), controls, straight(), 0.0).unwrap();
+    let mut engine = Engine::new(without_field(), controls, straight(), 0.0).unwrap();
     let samples = engine.render_s16(48_000);
     let rms =
         (samples.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt();
@@ -235,9 +233,16 @@ fn invalid_settings_are_refused() {
 
 // ---- a drone: several motors that never stop while it is armed
 
+/// The default settings without the field before takeoff, for the tests that expect silence from a stopped motor.
+fn without_field() -> SoundSettings {
+    let mut settings = SoundSettings::default();
+    settings.ambient.sound = AmbientSound::Off;
+    settings
+}
+
 /// The sound of a five-inch drone, with the settings of a drone.
 fn drone() -> SoundSettings {
-    let mut settings = SoundSettings::default();
+    let mut settings = without_field();
     AircraftKind::Multirotor.apply(&mut settings);
     settings
 }
@@ -296,7 +301,7 @@ fn a_drone_idles_where_inav_shows_idle_and_is_silent_where_it_shows_stop_or_disa
 
     // a fixed wing does not idle: for it IDLE is as silent as STOP
     let plane = render(
-        SoundSettings::default(),
+        without_field(),
         Controls {
             motor_idle: Some(&idle),
             ..throttle_only(&throttle)
@@ -310,7 +315,7 @@ fn a_drone_idles_where_inav_shows_idle_and_is_silent_where_it_shows_stop_or_disa
 #[test]
 fn a_drone_sounds_at_a_throttle_a_fixed_wing_would_call_stopped() {
     let throttle = constant("thr", 1.0);
-    let plane = render(SoundSettings::default(), throttle_only(&throttle), 1, 4096);
+    let plane = render(without_field(), throttle_only(&throttle), 1, 4096);
     assert!(peak(&plane) < 1e-9, "a fixed wing stops below 2 %");
     let drone = render(drone(), throttle_only(&throttle), 1, 4096);
     assert!(peak(&drone) > 0.05);
@@ -460,4 +465,118 @@ fn any_seed_is_accepted() {
             assert!(peak(&sound) > 0.05, "seed {seed}");
         }
     }
+}
+
+// ---- the field before takeoff
+
+/// A throttle closed until 5 s, and then open.
+fn takeoff_at_five_seconds() -> Series {
+    let times: Vec<f64> = (0..=60).map(f64::from).collect();
+    let values: Vec<f64> = times
+        .iter()
+        .map(|&t| if t < 5.0 { 0.0 } else { 50.0 })
+        .collect();
+    Series::new("thr", &times, &values).unwrap()
+}
+
+fn field(sound: AmbientSound) -> SoundSettings {
+    let mut settings = SoundSettings::default();
+    settings.ambient.sound = sound;
+    settings.audio.channels = 1;
+    // no motor and no propeller, so that only the field is heard
+    settings.tone.gain = 0.0;
+    settings.prop_noise.gain = 0.0;
+    settings
+}
+
+#[test]
+fn every_field_is_heard_until_the_motor_runs_and_not_after() {
+    let throttle = takeoff_at_five_seconds();
+    for sound in AmbientSound::ALL {
+        let mut engine =
+            Engine::new(field(sound), throttle_only(&throttle), straight(), 0.0).unwrap();
+        let mut out = vec![0.0; 12 * 48_000];
+        engine.render(&mut out);
+        let (before, after) = out.split_at(8 * 48_000);
+        assert_eq!(
+            peak(&before[..4 * 48_000]) > 0.001,
+            sound != AmbientSound::Off,
+            "{sound}"
+        );
+        assert!(peak(after) < 1e-9, "{sound} comes back");
+        assert!(peak(before) < 0.5, "{sound} is too loud: {}", peak(before));
+    }
+}
+
+#[test]
+fn a_video_that_starts_in_flight_has_no_field() {
+    let throttle = constant("thr", 50.0);
+    for sound in AmbientSound::ALL {
+        let mut engine =
+            Engine::new(field(sound), throttle_only(&throttle), straight(), 0.0).unwrap();
+        assert!(engine.render_s16(48_000).iter().all(|&s| s == 0), "{sound}");
+    }
+}
+
+#[test]
+fn the_field_does_not_come_back_on_landing_nor_in_a_preview_of_it() {
+    // the motor runs from 5 s to 10 s only
+    let times: Vec<f64> = (0..=60).map(f64::from).collect();
+    let values: Vec<f64> = times
+        .iter()
+        .map(|&t| if (5.0..10.0).contains(&t) { 50.0 } else { 0.0 })
+        .collect();
+    let throttle = Series::new("thr", &times, &values).unwrap();
+    let mut engine = Engine::new(
+        field(AmbientSound::Breeze),
+        throttle_only(&throttle),
+        straight(),
+        30.0,
+    )
+    .unwrap();
+    assert!(engine.render_s16(48_000).iter().all(|&s| s == 0));
+}
+
+#[test]
+fn a_drone_leaves_the_field_when_its_motors_start_to_idle() {
+    let throttle = constant("thr", 0.0);
+    let idle = takeoff_at_five_seconds();
+    let mut settings = drone();
+    settings.ambient.sound = AmbientSound::Birds;
+    settings.tone.gain = 0.0;
+    settings.prop_noise.gain = 0.0;
+    let controls = Controls {
+        motor_idle: Some(&idle),
+        ..throttle_only(&throttle)
+    };
+    let mut engine = Engine::new(settings, controls, straight(), 8.0).unwrap();
+    assert!(engine.render_s16(48_000).iter().all(|&s| s == 0));
+}
+
+#[test]
+fn the_field_renders_the_same_whatever_the_block_size() {
+    let throttle = takeoff_at_five_seconds();
+    for sound in AmbientSound::ALL {
+        let render = |block| render(field(sound), throttle_only(&throttle), 2, block);
+        assert_eq!(render(96_000), render(777), "{sound}");
+    }
+}
+
+#[test]
+fn the_field_lasts_as_long_as_the_synchronisation_delays_the_motor() {
+    let throttle = takeoff_at_five_seconds();
+    let late = SyncOptions {
+        offset_s: 10.0,
+        ..SyncOptions::default()
+    };
+    let timeline = Timeline::of_picture(late, 60.0);
+    // the motor runs from 15 s of the video on
+    let mut engine = Engine::new(
+        field(AmbientSound::Breeze),
+        throttle_only(&throttle),
+        timeline,
+        10.0,
+    )
+    .unwrap();
+    assert!(engine.render_s16(48_000).iter().any(|&s| s != 0));
 }

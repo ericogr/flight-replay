@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 EricoGR
 
-use flight_replay_core::synth::{AircraftKind, MOTOR_PRESETS, motor_preset_in_use};
+use flight_replay_core::synth::{AircraftKind, AmbientSound, MOTOR_PRESETS, motor_preset_in_use};
 use flight_replay_core::telemetry::{DEFAULT_PROBE_COLUMNS, probe_at};
 use iced::Element;
 use iced::Length;
@@ -274,9 +274,31 @@ fn format(app: &FlightReplay) -> Element<'_, Message> {
     .into()
 }
 
+/// The list of what is heard before takeoff, above its volume.
+fn ambient_choice(app: &FlightReplay) -> Element<'_, Message> {
+    column![
+        labeled(
+            "Sound",
+            pick_list(
+                AmbientSound::ALL,
+                Some(app.settings.sound.ambient.sound),
+                |sound| Message::Sound(SoundEdit::Ambient(sound)),
+            ),
+        ),
+        hint(
+            "Heard from the start of the video until the motor first runs, then it fades out. A video that starts in flight has none."
+        ),
+    ]
+    .spacing(6)
+    .into()
+}
+
 fn parameters(app: &FlightReplay, group: Group) -> Element<'_, Message> {
     let mut lines = column![].spacing(6);
     let kind = app.settings.sound.aircraft;
+    if group == Group::Ambient {
+        lines = lines.push(ambient_choice(app));
+    }
     for spec in sound_params::SPECS.iter().filter(|s| s.group == group) {
         let param = spec.param;
         let (min, max) = spec.range(kind);

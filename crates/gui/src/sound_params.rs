@@ -42,12 +42,14 @@ pub enum Param {
     WindRef,
     RollBalance,
     GForceGain,
+    AmbientGain,
 }
 
 /// The sections of the sound step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     Level,
+    Ambient,
     Motor,
     Rotors,
     Inertia,
@@ -58,8 +60,9 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Self::Level,
+        Self::Ambient,
         Self::Motor,
         Self::Rotors,
         Self::Inertia,
@@ -72,6 +75,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::Level => "Level",
+            Self::Ambient => "Before takeoff",
             Self::Motor => "Motor",
             Self::Rotors => "Several motors",
             Self::Inertia => "Inertia (seconds)",
@@ -486,6 +490,16 @@ pub const SPECS: &[Spec] = &[
         0.05,
         "Above 0, G-force raises the noise and the wind (needs the G-force on the OSD).",
     ),
+    spec(
+        Param::AmbientGain,
+        Group::Ambient,
+        "Volume",
+        "",
+        0.0,
+        3.0,
+        0.05,
+        "The volume of the field, heard until the motor first runs.",
+    ),
 ];
 
 /// The settings of the motors are fractions, and the sliders show them as percentages: of the speed, and of the speed
@@ -529,6 +543,7 @@ pub fn get(settings: &SoundSettings, param: Param) -> f64 {
         Param::WindRef => settings.wind.speed_ref_kmh,
         Param::RollBalance => settings.wind.roll_balance,
         Param::GForceGain => settings.gforce.gain,
+        Param::AmbientGain => settings.ambient.gain,
     }
 }
 
@@ -572,6 +587,7 @@ pub fn set(settings: &mut SoundSettings, param: Param, value: f64) {
         Param::WindRef => settings.wind.speed_ref_kmh = value,
         Param::RollBalance => settings.wind.roll_balance = value,
         Param::GForceGain => settings.gforce.gain = value,
+        Param::AmbientGain => settings.ambient.gain = value,
     }
 }
 
@@ -619,7 +635,7 @@ mod tests {
                 a.label
             );
         }
-        assert_eq!(SPECS.len(), 33);
+        assert_eq!(SPECS.len(), 34);
     }
 
     #[test]

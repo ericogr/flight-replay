@@ -92,7 +92,7 @@ impl AircraftKind {
 
     /// Makes `target` the sound of this kind of aircraft: what belongs to the kind, and the character of its first
     /// preset. The recording's own settings (the audio format and the master gain, the columns, the battery
-    /// correction, the wind and the G-force effect) stay as they are.
+    /// correction, the wind, the G-force effect and the field before takeoff) stay as they are.
     pub fn apply(self, target: &mut SoundSettings) {
         copy_aircraft(&self.base(), target);
         if let Some((_, first)) = self.presets().next() {
@@ -560,6 +560,7 @@ fn cinewhoop_ducted() -> SoundSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::AmbientSound;
 
     #[test]
     fn the_first_preset_is_the_default_sound() {
@@ -600,6 +601,7 @@ mod tests {
         settings.loudness.current_full_a = 40.0;
         settings.motor.battery_gain = 1.5;
         settings.wind.gain = 0.7;
+        settings.ambient.sound = AmbientSound::Birds;
         let before = settings;
 
         for preset in MOTOR_PRESETS {
@@ -610,6 +612,7 @@ mod tests {
             assert_eq!(applied.loudness, before.loudness, "{}", preset.name);
             assert_eq!(applied.wind, before.wind, "{}", preset.name);
             assert_eq!(applied.gforce, before.gforce, "{}", preset.name);
+            assert_eq!(applied.ambient, before.ambient, "{}", preset.name);
             assert_eq!(applied.motor.battery_gain, 1.5, "{}", preset.name);
             assert_eq!(
                 applied.motor.off_threshold_pct, before.motor.off_threshold_pct,

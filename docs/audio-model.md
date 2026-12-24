@@ -1,7 +1,8 @@
 # Audio model
 
 The sound is synthesized from the telemetry in the `.osd` file. It is a port of fpv-motorsound's model
-(`crates/core/src/synth/`). The parameters and their defaults are in `SoundSettings`.
+(`crates/core/src/synth/`), with the drone and the field before
+takeoff added here. The parameters and their defaults are in `SoundSettings`.
 
 ## What drives what
 
@@ -16,6 +17,28 @@ The sound is synthesized from the telemetry in the `.osd` file. It is a port of 
 
 Only the throttle is required. A signal the recording does not have is reported, with what it costs the sound
 (`SignalSet::warnings`).
+
+## Before takeoff
+
+From the start of the video until the motor first runs, the field is heard (`crates/core/src/synth/ambient.rs`,
+`SoundSettings::ambient`). It then fades out in 2 s and does not come back, on a landing either. It is synthesized like
+the rest: there is no audio file.
+
+| `ambient.sound` | What is heard |
+|-----------------|---------------|
+| `breeze` (default) | Pink noise through a low-pass that opens with slow random gusts, and a high hiss, the leaves, in the stronger ones. Each ear has its own noise |
+| `birds` | A quieter breeze, and four birds: falling chirps, a two-note whistle and a trill, each with its own place and two faint echoes |
+| `crickets` | A quieter breeze, and five crickets at 4.2 to 5.1 kHz, chirping in groups of three or four pulses |
+| `esc_beeps` | A quieter breeze, and at 0.6 s the beeps of an ESC: three rising tones, then the low and the high tone of arming |
+| `off` | Nothing |
+
+- `ambient.gain` is its volume (1 by default); `audio.master_gain_db` applies to it too.
+- "The motor first runs" is the first throttle reading above `motor.off_threshold_pct`, or, with
+  `motor.stopped = "spinning"`, the first `IDLE`. It is found in the whole recording, so a preview of a later moment
+  has no field. A video that starts with the motor running has none, and one in which it never runs has it throughout.
+- Gusts, songs and beeps depend on the video time and the seed only. The grain of the noise of the breeze depends on
+  where the rendering started.
+- The kinds of aircraft and the motor presets leave these settings as they are.
 
 ## Aircraft and motor presets
 
@@ -35,7 +58,7 @@ one is a starting point: every value it sets can still be changed.
 
 Choosing the kind again does nothing, so values changed by hand are not thrown away. Choosing the other kind brings
 its settings and its first sound back, and keeps what belongs to the recording: the audio format and the master gain,
-the columns, the battery correction, the wind and the G-force effect. An old `settings.toml` has none of these keys
+the columns, the battery correction, the wind, the G-force effect and the field before takeoff. An old `settings.toml` has none of these keys
 and reads as a fixed wing, so nothing changes for it.
 
 ### Fixed wing
@@ -104,7 +127,7 @@ the settings `detune`, `wander` and `attitude` do nothing then.
 - **On a fixed wing the motor is off a good part of the time**, mostly in flight (gliding). At a throttle at or below
   `off_threshold_pct` (2 %) the motor is stopped: the tone spins down and only the wind sounds. The current never
   becomes volume by itself, because it does not fall to zero (the system draws about 2.5 A). A drone has no such
-  state: its motors idle while it is armed, so its threshold is 0, and the only silences are `STOP` and `DARM`.
+  state: its motors idle while it is armed, so its threshold is 0, and the only silences are `STOP` and `DARM`. (This is the motor: before takeoff the field is heard, see above.)
 - A reading that is not legible in a frame (blinking, another screen) is repeated from the previous frame, and
   back-filled at the start. The throttle is the exception at the start: before its first reading the motor is off
   (the splash screen, the time before the element is drawn), so the throttle is 0 there and is not copied back from
@@ -126,6 +149,7 @@ the settings `detune`, `wander` and `attitude` do nothing then.
 ## What it is checked against
 
 - `crates/core/tests/synth.rs`: determinism, independence of the block size, the pitch within 0.1 % of the throttle
-  mapping at five throttle values, silence with a stopped motor, the limiter, the seed.
+  mapping at five throttle values, silence with a stopped motor, the limiter, the seed, and that the
+  field before takeoff ends when the motor runs and stays away.
 - `crates/core/tests/real_samples.rs`: ten seconds of `AvatarG0153` rendered by the Go program and by this engine on the
-  same telemetry and settings are identical, sample by sample (0 of 960000 samples differ).
+  same telemetry and settings (the field, which that program does not have, turned off) are identical, sample by sample (0 of 960000 samples differ).

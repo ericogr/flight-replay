@@ -54,6 +54,7 @@ options the user chooses at the end.
 - Synthesis model: pitch from throttle (phase accumulator, asymmetric smoothing), volume and propeller noise
   from current, wind from air speed, stereo balance from roll. Output is deterministic.
 - Audio parameters grouped as motor, tone, propeller, wind, loudness and smoothing, with named presets.
+- Before the motor first runs, a synthesized sound of the field: breeze (default), birds, crickets, ESC beeps or off.
 - Audio preview: render N seconds from a chosen start time and play them. The picture and the OSD follow the sound while it plays, so the timing can be judged by eye.
 - Output: AAC audio muxed with the video. When no overlay is requested, the video stream is copied unchanged.
 
@@ -1074,3 +1075,7 @@ These do not block P0. The defaults are used unless the owner changes them.
 - 2026-12-24: several profiles of the marks on the picture, one file each beside the settings (`screen::profiles`); the
   file of before is the default one. Checked: `make check` and the GUI pictures. Not checked: the real window by hand,
   Windows and macOS.
+- 2026-12-24: sound of the field before takeoff (`synth::ambient`): breeze by default, birds, crickets, ESC beeps or
+  off. Synthesized, so no audio file or dependency. An idling motor was turned down by the owner as a background.
+  Checked: `make check`, the GUI pictures, levels and spectrograms of 24 s samples. Not checked: how it sounds to the
+  ear, a real recording, Windows and macOS.

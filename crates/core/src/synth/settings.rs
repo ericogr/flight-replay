@@ -6,7 +6,8 @@
 // render options).
 
 //! Every tunable of the sound model: audio format, which telemetry columns drive the sound, and the parameters of
-//! the motor, the propeller and the wind. The defaults are those of fpv-motorsound.
+//! the motor, the propeller, the wind and the field before takeoff. The defaults are those of fpv-motorsound, which has
+//! no sound of the field.
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +73,71 @@ pub enum Stopped {
     /// The motor keeps spinning at its idle speed while INAV shows `IDLE` in place of the throttle (armed, motor
     /// idling), as on a drone. `STOP` and `DARM` are silent.
     Spinning,
+}
+
+/// What is heard from the start of the video until the motor first runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AmbientSound {
+    /// A light wind with slow gusts.
+    #[default]
+    Breeze,
+    /// The breeze with birds singing now and then.
+    Birds,
+    /// The breeze with crickets.
+    Crickets,
+    /// The breeze, and the beeps of the ESC as the battery is plugged in.
+    EscBeeps,
+    /// Nothing.
+    Off,
+}
+
+impl AmbientSound {
+    /// Every choice, in the order they are offered.
+    pub const ALL: [Self; 5] = [
+        Self::Breeze,
+        Self::Birds,
+        Self::Crickets,
+        Self::EscBeeps,
+        Self::Off,
+    ];
+
+    /// The name shown in the interface.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Breeze => "Breeze",
+            Self::Birds => "Birds",
+            Self::Crickets => "Crickets",
+            Self::EscBeeps => "ESC beeps",
+            Self::Off => "Off",
+        }
+    }
+}
+
+impl std::fmt::Display for AmbientSound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// The sound of the field before takeoff.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AmbientSettings {
+    /// What is heard.
+    pub sound: AmbientSound,
+    /// Its volume; 1 is the volume it was made for, 0 is silent.
+    pub gain: f64,
+}
+
+impl Default for AmbientSettings {
+    fn default() -> Self {
+        Self {
+            sound: AmbientSound::Breeze,
+            gain: 1.0,
+        }
+    }
 }
 
 /// Format of the audio.
@@ -431,6 +497,8 @@ pub struct SoundSettings {
     pub wind: WindSettings,
     /// G-force effect.
     pub gforce: GForceSettings,
+    /// The field before takeoff.
+    pub ambient: AmbientSettings,
 }
 
 /// How close to Nyquist a tone may get before it aliases badly.
@@ -448,6 +516,7 @@ impl SoundSettings {
         self.validate_loudness(&mut problems);
         self.validate_prop_noise(&mut problems);
         self.validate_wind(&mut problems);
+        self.validate_ambient(&mut problems);
         if problems.is_empty() {
             Ok(())
         } else {
@@ -599,6 +668,13 @@ impl SoundSettings {
         }
         if p.q <= 0.0 {
             problems.push(format!("prop_noise.q={} must be > 0", p.q));
+        }
+    }
+
+    fn validate_ambient(&self, problems: &mut Vec<String>) {
+        let gain = self.ambient.gain;
+        if gain.is_nan() || gain < 0.0 {
+            problems.push(format!("ambient.gain={gain} cannot be negative"));
         }
     }
 

@@ -18,7 +18,8 @@ wizard for Linux, Windows and macOS.
   roll and pitch when the OSD shows them), and drives a synthesized motor, propeller and wind sound. Every parameter
   can be changed, listened to, and saved as a preset. You choose a fixed wing or a drone, and then one of the
   ready-made sounds for that aircraft (eight for planes, three for drones with four motors that beat against one
-  another) as the starting point. See [docs/audio-model.md](docs/audio-model.md).
+  another) as the starting point. Before takeoff, where the video would be silent, a breeze is heard, or birds,
+  crickets or the beeps of the ESC, if you prefer. See [docs/audio-model.md](docs/audio-model.md).
 - **Encoding.** libx264, libx265 and the hardware encoders FFmpeg has on your machine (NVENC, QSV, AMF,
   VideoToolbox, VAAPI), found by a test encode. Optional 1440p scaling, and a green background for compositing in an
   editor. With only the sound, the picture is copied as it is.
@@ -176,7 +177,7 @@ top right). The search order is in [docs/build.md](docs/build.md).
    ten seconds of the video to see the OSD in motion.
 4. **SRT data.** Choose the fields and where they go. Play ten seconds of the video to see them in motion.
 5. **Motor sound.** See what the recording gives the sound, choose the kind of motor and propeller, change the
-   parameters, and listen to a moment of the flight: the picture and the OSD follow the sound, so you can check the
+   parameters, choose what is heard before takeoff, and listen to a moment of the flight: the picture and the OSD follow the sound, so you can check the
    timing by eye.
 6. **Output.** Encoder, bitrate, 1440p, file name. You can render only a stretch first, as a quick test.
 7. **Render.** The summary and the progress. The queue is here too. Tick "Show the FFmpeg command before rendering"

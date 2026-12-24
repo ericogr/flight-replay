@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Sound before takeoff, where the video was silent: from the start until the motor first runs, a breeze (the default),
+  birds, crickets, the beeps of the ESC, or nothing, with a volume of its own. It is on for existing settings too.
 - A video with the OSD already in the picture and no `.osd` file (a Caddx Ascent, for one) can be read: you mark the
   values on a frame and type what they show, and the telemetry read drives the motor sound. Layouts that change during
   the flight are marked as separate layouts.

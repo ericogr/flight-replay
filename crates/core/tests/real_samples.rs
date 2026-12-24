@@ -305,6 +305,8 @@ mod sound {
         let recording = Recording::load(&dir.join("AvatarG0153.osd")).unwrap();
         let mut settings = SoundSettings::default();
         settings.wind.gain = 0.0;
+        // the Go program has no sound of the field
+        settings.ambient.sound = flight_replay_core::synth::AmbientSound::Off;
         let signals = SignalSet::collect(
             &recording.table,
             &settings,

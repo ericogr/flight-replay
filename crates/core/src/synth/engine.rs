@@ -11,16 +11,19 @@
 //! "motor running" (throttle above the off threshold), so gliding is silent except for the wind. The propeller noise
 //! is band-pass noise that follows the load, modulated at the blade-pass frequency. The wind is low-pass noise that
 //! follows the air speed. It is the only sound while gliding. An aircraft with several motors, a drone, has a tone
-//! for each (see [`super::rotors`]).
+//! for each (see [`super::rotors`]). Until the motor first runs, the field is heard (see [`super::ambient`]).
 //!
 //! Rendering is block based and fully deterministic: the control values advance on a fixed grid of absolute sample
 //! indices, so the output does not depend on how the caller splits it into blocks.
 
 use std::f64::consts::TAU;
 
-use super::dsp::{Rng, Smoother, Svf, SvfCoef, clamp, clamp01, lerp, soft_clip, stream_seed};
+use super::ambient::Ambient;
+use super::dsp::{
+    HighPass, Rng, Smoother, Svf, SvfCoef, clamp, clamp01, lerp, soft_clip, stream_seed,
+};
 use super::rotors::RotorBank;
-use super::settings::{MAX_ROTORS, SoundSettings, Stopped};
+use super::settings::{MAX_ROTORS, MotorSettings, SoundSettings, Stopped};
 use crate::telemetry::{Cursor, Series, at_or};
 use crate::timeline::Timeline;
 
@@ -47,6 +50,9 @@ const WIND_NOISE_STREAM: u64 = 4;
 
 /// The time constant of the smoothing of the roll angle, which pans the wind, in seconds.
 const ROLL_SMOOTHING_S: f64 = 0.25;
+
+/// Below this frequency the wind is filtered out, in Hz.
+const WIND_HIGH_PASS_HZ: f64 = 40.0;
 
 /// The telemetry series that drive the sound. The throttle is required.
 #[derive(Debug, Clone, Copy)]
@@ -84,6 +90,26 @@ pub struct RenderStats {
     pub limited: i64,
 }
 
+/// Whether the telemetry says that the motor runs: the throttle is above the off threshold, or, on an aircraft whose
+/// motors idle, the OSD shows `IDLE`.
+fn motor_runs(motor: &MotorSettings, throttle: f64, motor_idle: f64) -> bool {
+    throttle > motor.off_threshold_pct || (motor.stopped == Stopped::Spinning && motor_idle > 0.5)
+}
+
+/// The telemetry time at which the motor first runs.
+fn motor_start(motor: &MotorSettings, controls: &Controls<'_>) -> Option<f64> {
+    let throttle = controls.throttle;
+    throttle
+        .times
+        .iter()
+        .zip(&throttle.values)
+        .find(|&(&time, &value)| {
+            let idle = controls.motor_idle.map_or(0.0, |series| series.at(time));
+            motor_runs(motor, value, idle)
+        })
+        .map(|(&time, _)| time)
+}
+
 /// The number of whole frames that cover `duration_s` seconds at `sample_rate`.
 #[must_use]
 pub fn frames_for(duration_s: f64, sample_rate: u32) -> usize {
@@ -116,7 +142,6 @@ pub struct Engine<'a> {
     roll: Option<Cursor<'a>>,
     pitch: Option<Cursor<'a>>,
     motor_idle: Option<Cursor<'a>>,
-    has_current: bool,
 
     // control state
     started: bool,
@@ -134,13 +159,13 @@ pub struct Engine<'a> {
     wind_coef: SvfCoef,
 
     // audio state
+    ambient: Option<Ambient>,
     rotors: RotorBank,
     prop_noise: [Rng; 2],
     wind_noise: [Rng; 2],
     prop_filter: [Svf; 2],
     wind_filter: [Svf; 2],
-    wind_high_pass: [f64; 2],
-    high_pass_coef: f64,
+    wind_high_pass: [HighPass; 2],
     master_gain: f64,
 
     // statistics
@@ -192,10 +217,17 @@ impl<'a> Engine<'a> {
             std::array::from_fn(|channel| Rng::new(stream_seed(seed, first + channel as u64)))
         };
         let (prop_noise, wind_noise) = (noise(PROP_NOISE_STREAM), noise(WIND_NOISE_STREAM));
-        let high_pass_coef = 1.0 - (-TAU * 40.0 / sample_rate).exp(); // 40 Hz high-pass on the wind
         let master_gain = 10f64.powf(settings.audio.master_gain_db / 20.0);
 
+        let ambient = Ambient::new(
+            &settings.ambient,
+            motor_start(&settings.motor, &controls).map(|t| timeline.video_time(t)),
+            sample_rate,
+            seed,
+        );
+
         Ok(Self {
+            ambient,
             sample_rate,
             channels,
             timeline,
@@ -210,7 +242,6 @@ impl<'a> Engine<'a> {
             roll: controls.roll.map(Series::cursor),
             pitch: controls.pitch.map(Series::cursor),
             motor_idle: controls.motor_idle.map(Series::cursor),
-            has_current: controls.current.is_some(),
             started: false,
             throttle_smoother,
             current_smoother,
@@ -229,8 +260,7 @@ impl<'a> Engine<'a> {
             wind_noise,
             prop_filter: [Svf::default(); 2],
             wind_filter: [Svf::default(); 2],
-            wind_high_pass: [0.0; 2],
-            high_pass_coef,
+            wind_high_pass: [HighPass::new(WIND_HIGH_PASS_HZ, sample_rate); 2],
             master_gain,
             peak: 0.0,
             sum_squares: 0.0,
@@ -299,20 +329,29 @@ impl<'a> Engine<'a> {
             let prop_amp = self.current_params[P_PROP] * (1.0 + blade_depth * voice.blade);
             let wind_amp = self.current_params[P_WIND];
 
+            let time = self.start + self.position as f64 / self.sample_rate;
+            let field = self.ambient.as_mut().map_or([0.0; 2], |a| a.sample(time));
+
             for ch in 0..channels {
                 let (_, band) =
                     self.prop_filter[ch].run(self.prop_coef, self.prop_noise[ch].next());
                 let (low, _) = self.wind_filter[ch].run(self.wind_coef, self.wind_noise[ch].next());
-                self.wind_high_pass[ch] += self.high_pass_coef * (low - self.wind_high_pass[ch]);
-                let wind = low - self.wind_high_pass[ch];
+                let wind = self.wind_high_pass[ch].run(low);
 
                 let balance = if ch == 1 {
                     self.current_params[P_BAL_R]
                 } else {
                     self.current_params[P_BAL_L]
                 };
-                let mut y =
-                    motor * (voice.tone[ch] + whine) + prop_amp * band + wind_amp * balance * wind;
+                let field = if channels == 1 {
+                    f64::midpoint(field[0], field[1])
+                } else {
+                    field[ch]
+                };
+                let mut y = motor * (voice.tone[ch] + whine)
+                    + prop_amp * band
+                    + wind_amp * balance * wind
+                    + field;
                 y *= self.master_gain;
 
                 if y.abs() > 1.0 {
@@ -407,13 +446,12 @@ impl<'a> Engine<'a> {
     /// ground in `idle` mode, or spinning at its idle speed where INAV says the motor idles in `spinning` mode.
     fn gate_target(&self, raw: Raw) -> f64 {
         let m = &self.settings.motor;
-        if raw.throttle > m.off_threshold_pct {
-            return 1.0;
-        }
-        match m.stopped {
-            Stopped::Idle if raw.speed <= m.stop_speed_kmh => m.idle_gain,
-            Stopped::Spinning if raw.motor_idle > 0.5 => 1.0,
-            _ => 0.0,
+        if motor_runs(m, raw.throttle, raw.motor_idle) {
+            1.0
+        } else if m.stopped == Stopped::Idle && raw.speed <= m.stop_speed_kmh {
+            m.idle_gain
+        } else {
+            0.0
         }
     }
 
@@ -430,7 +468,7 @@ impl<'a> Engine<'a> {
 
         // load from the current above its idle baseline (the throttle if there is no current)
         let loudness = &settings.loudness;
-        let mut load = if self.has_current {
+        let mut load = if self.current.is_some() {
             clamp01(
                 (self.current_smoother.y - loudness.current_base_a)
                     / (loudness.current_full_a - loudness.current_base_a),

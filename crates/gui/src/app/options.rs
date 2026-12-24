@@ -117,6 +117,7 @@ impl FlightReplay {
             SoundEdit::Stereo(stereo) => {
                 self.settings.sound.audio.channels = if stereo { 2 } else { 1 };
             }
+            SoundEdit::Ambient(sound) => self.settings.sound.ambient.sound = sound,
             SoundEdit::Aircraft(kind) => {
                 // Choosing the kind that is already chosen would throw away what was changed by hand.
                 if self.settings.sound.aircraft != kind {
